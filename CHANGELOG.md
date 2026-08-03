@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GestaltKernelGraph::recall_from(x, src, cfg)` replaces `recall_from_modal1` / `recall_from_modal2` — `src=0` scores modal1 and propagates to modal2, `src=1` scores modal2 and propagates to modal1
 - `ConfiguredGestaltModality` in `sokm-multimodal` — adapter implementing `Modality` for `GestaltKernelGraph` with stored `GestaltConfig`
 - `docs/decisions/0.4.0/`: three decision docs — `modality-trait-in-sokm`, `emotional-configured-modality`, `gestalt-design`
+- `ModalNetwork` in `sokm-multimodal` — synchronous N-modality cross-modal network with arbitrary directed topology; two-phase tick (all modalities first, cross-strengthen after); `recall` and `recall_path` for single- and multi-hop retrieval; `compact` reindexes all cross edges
+- `ModalNetworkBuilder` in `sokm-multimodal` — reconstruction builder for deserialized components (each modality serialises independently; network is not `Serialize`)
+- `NetworkTickReport` — per-tick summary: one `ModalityReport` per modality, `cross_strengthened`, `cross_pruned`
+- Example `modal_network.rs` — three-modality star topology: training, direct recall, two-hop recall, compact
 
 ### Changed
 - `GestaltKernelGraph` now owns `dim1: usize` and `dim2: usize` — passed at construction, not per-tick — breaking change
