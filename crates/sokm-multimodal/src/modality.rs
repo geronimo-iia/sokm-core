@@ -50,7 +50,7 @@ where
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
         let report = self
             .graph
-            .tick(x, input.class, input.tick, &self.cfg, DecayMode::Apply);
+            .tick(x, input.class, input.event_time, &self.cfg, DecayMode::Apply);
         let offset = self.graph.modal1.kernel_count();
         let mut activated: Vec<(usize, Option<u32>)> = report
             .modal1
@@ -73,6 +73,7 @@ where
             activated,
             grew: report.modal1.grew || report.modal2.grew,
             newly_extinct: report.modal1.newly_extinct + report.modal2.newly_extinct,
+            event_time: input.event_time,
         }
     }
 
@@ -120,7 +121,7 @@ mod tests {
             &[1.0, 0.0, 0.0, 1.0],
             &ModalInput {
                 class: Some(1),
-                tick: 0,
+                event_time: 0,
             },
         );
         assert!(m.kernel_count() > 0);
@@ -133,7 +134,7 @@ mod tests {
             &[1.0, 0.0, 0.0, 1.0],
             &ModalInput {
                 class: Some(1),
-                tick: 0,
+                event_time: 0,
             },
         );
         let scores = m.score(&[1.0, 0.0, 0.0, 1.0]);
@@ -148,7 +149,7 @@ mod tests {
                 &[1.0, 0.0, 0.0, 1.0],
                 &ModalInput {
                     class: Some(1),
-                    tick: t,
+                    event_time: t,
                 },
             );
         }
@@ -163,7 +164,7 @@ mod tests {
             &[1.0, 0.0, 0.0, 1.0],
             &ModalInput {
                 class: Some(1),
-                tick: 0,
+                event_time: 0,
             },
         );
         let n = m.kernel_count();

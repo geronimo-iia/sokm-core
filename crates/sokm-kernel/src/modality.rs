@@ -48,7 +48,7 @@ where
         let report = self.graph.tick(
             x,
             input.class,
-            input.tick,
+            input.event_time,
             &self.sokm_cfg,
             &self.kernel_cfg,
             DecayMode::Apply,
@@ -64,6 +64,7 @@ where
             activated,
             grew: report.grew,
             newly_extinct: report.newly_extinct,
+            event_time: input.event_time,
         }
     }
 

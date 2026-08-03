@@ -6,7 +6,7 @@
 #[derive(Debug, Clone)]
 pub struct ModalInput {
     pub class: Option<u32>,
-    pub tick: u64,
+    pub event_time: u64,
 }
 
 /// Output from a single modality tick.
@@ -20,6 +20,8 @@ pub struct ModalityReport {
     pub activated: Vec<(usize, Option<u32>)>,
     pub grew: bool,
     pub newly_extinct: usize,
+    /// Echoed from `ModalInput.event_time`. Self-contained record for the composition layer.
+    pub event_time: u64,
 }
 
 /// Minimal behavioral contract for a modality in a multi-modality system.
@@ -38,7 +40,7 @@ pub trait Modality {
 
     /// Advance one tick.
     ///
-    /// `x` is the input vector. `input` carries tick metadata (class, tick counter).
+    /// `x` is the input vector. `input` carries tick metadata (class, event time).
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport;
 
     /// Compact extinct kernels.
