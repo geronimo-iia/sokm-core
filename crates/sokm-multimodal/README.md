@@ -4,28 +4,40 @@
 [![Docs.rs](https://docs.rs/sokm-multimodal/badge.svg)](https://docs.rs/sokm-multimodal)
 [![License](https://img.shields.io/crates/l/sokm-multimodal.svg)](LICENSE-MIT)
 
-Gestalt K³ cross-modal associative memory for SOKM (Self-Organizing Kernel Memory).
+Cross-modal associative memory for SOKM (Self-Organizing Kernel Memory).
 
 Implements Hoya's cross-modal extension from Tetsuya Hoya (2005),
 *Artificial Mind System: Kernel Memory Approach*, Eqs. 4.1, 4.3, 4.7 \[INFERRED cross-modal extension\].
 
 Builds on [`sokm-kernel`](https://github.com/geronimo-iia/sokm-core/tree/main/crates/sokm-kernel) (kernel layer).
 
+Two levels of composition:
+
+- **`GestaltKernelGraph`** — fast-path for exactly two coupled modalities (Gestalt K³)
+- **`ModalNetwork`** — N-modality network with arbitrary directed topology over any `Box<dyn Modality>`
+
 ## Background
 
-Two independent SOKM modalities — each a full `KernelGraph` — coupled by a directed bipartite
-cross-edge store. Cross-modal Hebbian learning: when kernels from both modalities co-activate
-with matching class labels, the edge between them strengthens. Recall works in both directions:
-given a modal1 cue, recover modal2 activations; given a modal2 cue, recover modal1 activations.
+SOKM modalities are self-organising kernel graphs. Cross-modal Hebbian learning forms directed
+edges between kernels of different modalities that co-activate with matching class labels.
+Edges strengthen on co-activation, decay each tick, and prune below a weight threshold or after
+inactivity.
 
-`DefaultGestaltGraph` wraps two `KernelGraph` instances and a `CrossEdgeStore` into a single
-`tick()` call — both modalities tick, then cross edges strengthen, decay, and prune.
+**`GestaltKernelGraph`** hard-codes exactly two modalities for maximum performance — two
+`KernelGraph` instances and one `CrossEdgeStore` in a single `tick()` call.
+
+**`ModalNetwork`** generalises to N modalities: any `Box<dyn Modality>` can be registered and
+connected via directed cross edges. Two-phase tick — all modalities tick first, then all cross
+edges strengthen/decay/prune — prevents intra-tick order dependency.
 
 ## What it does
 
-- **Two coupled modalities** — each a full SOKM `KernelGraph` with independent kernel growth
+- **`GestaltKernelGraph`** — two coupled SOKM modalities, bidirectional recall, O(1) reverse-index
+- **`ModalNetwork`** — N-modality network (`Box<dyn Modality>`), directed topology, `connect(src, dst)`, two-phase tick
 - **Cross-modal Hebbian edges** — strengthen on co-activation, decay each tick (`xi`), prune by weight (`min_weight`) or inactivity (`p1`)
-- **Bidirectional recall** — `recall_from_modal1(x1)` → modal2 scores; `recall_from_modal2(x2)` → modal1 scores
+- **Multi-hop recall** — `recall(src, x, dst)` single-hop; `recall_path(x, &[a,b,c])` arbitrary chain
+- **Topology queries** — `has_connection(src, dst)`, `connections()` iterator over registered edges
+- **`ModalNetworkBuilder`** — reconstruct a `ModalNetwork` from independently serialised modalities and edge stores
 - **Pluggable `CrossStore`** — `CrossEdgeStore` (HashMap-backed) is the default; implement `CrossStore` for custom backends
 - **`GestaltConfig`** — single config bundles `SokmConfig`, `KernelConfig`, `CrossSokmConfig`
 
@@ -33,12 +45,14 @@ given a modal1 cue, recover modal2 activations; given a modal2 cue, recover moda
 
 ```toml
 [dependencies]
-sokm-multimodal = "0.3"
+sokm-multimodal = "0.4"
 ```
+
+### Two modalities — `GestaltKernelGraph`
 
 ```rust
 use sokm::{DecayMode, HashEdgeStore};
-use sokm_multimodal::{DefaultGestaltGraph, GestaltConfig, GestaltKernelGraph};
+use sokm_multimodal::{DefaultGestaltGraph, GestaltConfig};
 
 let cfg = GestaltConfig::default();
 let mut g = DefaultGestaltGraph::new(
@@ -47,17 +61,56 @@ let mut g = DefaultGestaltGraph::new(
     &cfg,
 );
 
-// Train: pair modal1 input [1,0] with modal2 input [0,1], class 1
 for t in 0..10u64 {
     let report = g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
     println!("tick {t}: cross_strengthened={}", report.cross_strengthened);
 }
 
-// Recall: given a modal1 cue, recover modal2 activations
 let results = g.recall_from_modal1(&[1.0, 0.0], &cfg);
 for (kernel_idx, score) in &results {
     println!("modal2 kernel[{kernel_idx}] score={score:.3}");
 }
+```
+
+### N modalities — `ModalNetwork`
+
+```rust
+use sokm::{HashEdgeStore, ModalInput};
+use sokm_kernel::ConfiguredModality;
+use sokm_multimodal::{CrossSokmConfig, GestaltConfig, ModalNetwork};
+
+let cfg = GestaltConfig::default();
+let cross_cfg = CrossSokmConfig::default();
+
+let mut net = ModalNetwork::new(cross_cfg);
+let audio    = net.add_modality(Box::new(ConfiguredModality::new(
+    HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())));
+let visual   = net.add_modality(Box::new(ConfiguredModality::new(
+    HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())));
+let semantic = net.add_modality(Box::new(ConfiguredModality::new(
+    HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())));
+
+net.connect(audio, semantic);
+net.connect(visual, semantic);
+
+for t in 0..30u64 {
+    let inputs = [
+        ModalInput { class: Some(1), event_time: t },
+        ModalInput { class: Some(1), event_time: t },
+        ModalInput { class: Some(1), event_time: t },
+    ];
+    net.tick(&[&[1.0, 0.0], &[0.5, 0.5], &[0.8, 0.2]], &inputs);
+}
+
+// Direct recall: audio cue → semantic activations
+let results = net.recall(audio, &[1.0, 0.0], semantic);
+for (idx, score) in &results {
+    println!("semantic kernel[{idx}] score={score:.3}");
+}
+
+// Two-hop recall: audio → semantic → visual (requires connect(semantic, visual))
+net.connect(semantic, visual);
+let results = net.recall_path(&[1.0, 0.0], &[audio, semantic, visual]);
 ```
 
 ## Features
@@ -103,6 +156,27 @@ Additional bench groups:
 - `compact_reindex` — reindex cost vs extinction fraction; scales with survivors, not total edges
 
 ## Examples
+
+```bash
+cargo run -p sokm-multimodal --example modal_network
+```
+
+Three-modality star network (audio + visual → semantic). Training, direct recall, two-hop recall,
+compact lifecycle.
+
+```text
+tick 10: cross_strengthened=4 cross_pruned=0
+tick 20: cross_strengthened=4 cross_pruned=0
+tick 30: cross_strengthened=4 cross_pruned=0
+
+audio → semantic: 1 activations
+  kernel[0] score=0.891
+
+audio → semantic → visual: 1 activations
+  kernel[0] score=0.794
+
+compact done
+```
 
 ```bash
 cargo run -p sokm-multimodal --example convergence
@@ -182,6 +256,27 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 
 ## API
 
+### `ModalNetwork`
+
+| Symbol | Description |
+|--------|-------------|
+| `ModalNetwork::new(cross_cfg)` | Create empty network |
+| `ModalNetwork::add_modality(Box<dyn Modality>)` | Register modality; returns its index |
+| `ModalNetwork::connect(src, dst)` | Register directed cross edge; panics if out-of-bounds or duplicate |
+| `ModalNetwork::tick(&[&[f64]], &[ModalInput])` | Two-phase tick: all modalities first, cross-strengthen after. Returns `NetworkTickReport` |
+| `NetworkTickReport` | `modalities: Vec<ModalityReport>`, `cross_strengthened: usize`, `cross_pruned: usize` |
+| `ModalNetwork::recall(src, x, dst)` | Score `src` with `x`, propagate to `dst`. Returns `(kernel_idx, score)` sorted descending |
+| `ModalNetwork::recall_path(x, &[usize])` | Multi-hop recall through a chain of modality indices |
+| `ModalNetwork::compact(idx)` | Compact modality at `idx`; reindexes all cross edges referencing it |
+| `ModalNetwork::has_connection(src, dst)` | True if the directed edge is registered |
+| `ModalNetwork::connections()` | Iterate over all registered `(src, dst)` pairs |
+| `ModalNetworkBuilder::new(cross_cfg)` | Start builder for reconstruction from serialised components |
+| `ModalNetworkBuilder::add_modality(...)` | Chain: add a modality |
+| `ModalNetworkBuilder::restore_cross(src, dst, CrossEdgeStore)` | Chain: restore a serialised edge store |
+| `ModalNetworkBuilder::build()` | Consume builder, return `ModalNetwork` |
+
+### `GestaltKernelGraph`
+
 | Symbol | Description |
 |--------|-------------|
 | `DefaultGestaltGraph::new(edges1, edges2, &cfg)` | Create graph; takes both edge stores by move |
@@ -192,6 +287,11 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `GestaltKernelGraph::recall_from_modal2(x2, &cfg)` | Score all modal1 kernels from a modal2 cue via O(1) reverse index |
 | `GestaltKernelGraph::compact()` | Prune extinct kernels in both modalities; reindex cross edges. Returns `(pruned1, pruned2)` |
 | `GestaltKernelGraph::cross_edge_count()` | Current number of active cross-modal edges |
+
+### Shared
+
+| Symbol | Description |
+|--------|-------------|
 | `GestaltConfig` | Bundles `sokm: SokmConfig`, `kernel: KernelConfig`, `cross: CrossSokmConfig` |
 | `CrossSokmConfig` | Cross-edge Hebbian parameters — see table above |
 | `CrossEdgeStore` | HashMap-backed directed bipartite edge store implementing `CrossStore` |
@@ -199,16 +299,30 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 
 ## Design notes
 
-**Both modalities share `SokmConfig` and `KernelConfig`:** the Gestalt assumption is symmetric
-learning dynamics. `CrossSokmConfig` governs only the cross-edge lifecycle — it is independent
-of the intra-modal configs.
+**`GestaltKernelGraph` vs `ModalNetwork`:** use `GestaltKernelGraph` when you have exactly two
+modalities — it is a concrete type with no heap dispatch overhead. Use `ModalNetwork` when you
+need more than two modalities or a topology that changes after construction. Both share the same
+`CrossEdgeStore` and `CrossSokmConfig`.
+
+**Both modalities share `SokmConfig` and `KernelConfig` in `GestaltKernelGraph`:** the Gestalt
+assumption is symmetric learning dynamics. `ModalNetwork` has no such constraint — each
+`Box<dyn Modality>` carries its own config.
 
 **`require_class_match=true` (default):** cross-modal edges form only between same-class kernels.
 `None`-labelled kernels never participate. Set `require_class_match=false` for unsupervised
 cross-modal binding where any two labelled kernels from opposite modalities can co-activate.
 
 **`compact()` must reindex cross edges:** call `compact()` after training phases to reclaim memory.
-Cross edges referencing extinct kernel indices are dropped automatically during reindex.
+In `ModalNetwork`, `compact(idx)` reindexes all cross edges where `src==idx` or `dst==idx`.
+Cross edges referencing extinct kernel indices are dropped automatically.
+
+**`ModalNetwork` is not `Serialize`:** `Box<dyn Modality>` requires a type registry.
+Serialize each modality independently and reconstruct via `ModalNetworkBuilder::restore_cross`.
+
+**`event_time` anchored to src in `ModalNetwork::tick`:** cross-edge strengthen and
+`prune_inactive` use `inputs[src].event_time`. In the synchronous case all modalities share the
+same value. For async/multi-clock scenarios (future Step 3), staleness is judged from the src
+modality's perspective.
 
 ## MSRV
 
