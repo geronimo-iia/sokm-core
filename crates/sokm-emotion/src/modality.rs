@@ -20,7 +20,7 @@ where
 
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
         let e_target = [self.cfg.emotion.optimal.e1, self.cfg.emotion.optimal.e2];
-        let report = self.tick(x, input.class, e_target, input.tick, DecayMode::Apply);
+        let report = self.tick(x, input.class, e_target, input.event_time, DecayMode::Apply);
         let activated = report
             .kernel
             .scores
@@ -33,6 +33,7 @@ where
             activated,
             grew: report.kernel.grew,
             newly_extinct: report.kernel.newly_extinct,
+            event_time: input.event_time,
         }
     }
 
@@ -91,7 +92,7 @@ where
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
         let report = self
             .graph
-            .tick(x, input.class, self.e_target, input.tick, DecayMode::Apply);
+            .tick(x, input.class, self.e_target, input.event_time, DecayMode::Apply);
         let activated = report
             .kernel
             .scores
@@ -104,6 +105,7 @@ where
             activated,
             grew: report.kernel.grew,
             newly_extinct: report.kernel.newly_extinct,
+            event_time: input.event_time,
         }
     }
 
