@@ -16,6 +16,7 @@ scope for this repo.
 | [emotional-configured-modality](0.4.0/emotional-configured-modality.md) | `EmotionalConfiguredModality` adapter — `e_target` stays call-time for phase-driven variation |
 | [gestalt-design](0.4.0/gestalt-design.md) | dims owned by graph, single input split internally, `ConfiguredGestaltModality` as the correct `Modality` adapter |
 | [modal-input-event-time](0.4.0/modal-input-event-time.md) | `ModalInput.tick` → `event_time`; `ModalityReport.event_time` echoed from input — self-contained record for composition layer |
+| [modal-network](0.4.0/modal-network.md) | `ModalNetwork` in `sokm-multimodal` — N-modality directed topology, two-phase tick, `ModalNetworkBuilder` for reconstruction; no serde on the network itself |
 
 ## v0.3.0 — 2026-07-30
 
