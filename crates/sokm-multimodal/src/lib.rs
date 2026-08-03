@@ -33,6 +33,7 @@ pub(crate) mod config;
 pub(crate) mod cross;
 pub(crate) mod graph;
 pub(crate) mod modality;
+pub(crate) mod network;
 
 pub use config::{CrossConfigError, CrossSokmConfig, GestaltConfig};
 pub use cross::{
@@ -41,3 +42,4 @@ pub use cross::{
 };
 pub use graph::{DefaultGestaltGraph, GestaltKernelGraph, GestaltTickReport};
 pub use modality::ConfiguredGestaltModality;
+pub use network::{ModalNetwork, ModalNetworkBuilder, NetworkTickReport};
