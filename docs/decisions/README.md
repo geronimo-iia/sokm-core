@@ -6,6 +6,16 @@ This file covers decisions intrinsic to the `sokm`, `sokm-kernel`, `sokm-emotion
 `sokm-multimodal` crates. Decisions for upper layers (memory, store, encoder, MCP) are out of
 scope for this repo.
 
+## v0.4.0 — 2026-07-31
+
+### Architecture
+
+| Decision | Summary |
+| -------- | ------- |
+| [modality-trait-in-sokm](0.4.0/modality-trait-in-sokm.md) | `Modality` trait lives in `sokm` — foundational boundary, no new deps, no cycle |
+| [emotional-configured-modality](0.4.0/emotional-configured-modality.md) | `EmotionalConfiguredModality` adapter — `e_target` stays call-time for phase-driven variation |
+| [gestalt-design](0.4.0/gestalt-design.md) | dims owned by graph, single input split internally, `ConfiguredGestaltModality` as the correct `Modality` adapter |
+
 ## v0.3.0 — 2026-07-30
 
 ### Performance

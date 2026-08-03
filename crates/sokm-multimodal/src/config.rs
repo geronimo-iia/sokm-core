@@ -1,6 +1,6 @@
 /// Combined configuration for GestaltKernelGraph — bundles all three config layers.
 /// Both modalities share the same SokmConfig and KernelConfig, matching Hoya's symmetric treatment.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GestaltConfig {
     pub sokm: sokm::SokmConfig,
@@ -13,7 +13,8 @@ impl GestaltConfig {
     pub fn validate(&self) -> Result<(), CrossConfigError> {
         self.sokm.validate().map_err(CrossConfigError::Sokm)?;
         self.kernel.validate().map_err(CrossConfigError::Kernel)?;
-        self.cross.validate()
+        self.cross.validate()?;
+        Ok(())
     }
 }
 

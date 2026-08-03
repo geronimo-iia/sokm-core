@@ -19,16 +19,15 @@ fn main() {
         ..GestaltConfig::default()
     };
 
-    let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+    let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
 
     // Phase 1: grow many class-1 kernels using well-separated inputs (large spacing).
     // Each tick sees a novel input → new kernel grown each tick.
     println!("=== Phase 1: grow class-1 kernels (ticks 0–19) ===");
     for t in 0..20u64 {
         let i = t as usize;
-        let x1: Vec<f64> = vec![i as f64 * 100.0, 0.0];
-        let x2: Vec<f64> = vec![0.0, i as f64 * 100.0];
-        g.tick(&x1, &x2, Some(1), t, &cfg, DecayMode::Apply);
+        let x: Vec<f64> = vec![i as f64 * 100.0, 0.0, 0.0, i as f64 * 100.0];
+        g.tick(&x, Some(1), t, &cfg, DecayMode::Apply);
     }
     println!(
         "  m1_kernels={} m2_kernels={} cross_edges={}",
@@ -42,8 +41,7 @@ fn main() {
     println!("\n=== Phase 2: age out class-1 kernels (ticks 20–34) ===");
     for t in 20..35u64 {
         g.tick(
-            &[9000.0, 0.0],
-            &[0.0, 9000.0],
+            &[9000.0, 0.0, 0.0, 9000.0],
             Some(2),
             t,
             &cfg,
@@ -74,7 +72,7 @@ fn main() {
     );
 
     // Recall still works — indices remapped internally, live kernels unaffected.
-    let recall = g.recall_from_modal1(&[9000.0, 0.0], &cfg);
+    let recall = g.recall_from(&[9000.0, 0.0], 0, &cfg);
     println!(
         "\n=== recall after compact() ===\n  modal1→modal2 results: {}",
         recall.len(),
@@ -88,8 +86,7 @@ fn main() {
     println!("\n=== Phase 3: continue training (ticks 35–44) ===");
     for t in 35..45u64 {
         g.tick(
-            &[9000.0, 0.0],
-            &[0.0, 9000.0],
+            &[9000.0, 0.0, 0.0, 9000.0],
             Some(2),
             t,
             &cfg,

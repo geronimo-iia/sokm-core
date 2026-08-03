@@ -11,7 +11,7 @@ fn main() {
         },
         ..GestaltConfig::default()
     };
-    let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+    let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 4, 4, &cfg);
 
     // Two clusters per modality, well-separated
     let a1 = vec![1.0f64, 0.0, 0.0, 0.0];
@@ -22,9 +22,21 @@ fn main() {
     // Train 500 ticks, alternating classes
     for t in 0..500u64 {
         if t % 2 == 0 {
-            g.tick(&a1, &a2, Some(0), t, &cfg, DecayMode::Apply);
+            g.tick(
+                &[a1.as_slice(), a2.as_slice()].concat(),
+                Some(0),
+                t,
+                &cfg,
+                DecayMode::Apply,
+            );
         } else {
-            g.tick(&b1, &b2, Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(
+                &[b1.as_slice(), b2.as_slice()].concat(),
+                Some(1),
+                t,
+                &cfg,
+                DecayMode::Apply,
+            );
         }
     }
 
@@ -33,8 +45,7 @@ fn main() {
     println!("  modal2 kernels: {}", g.modal2.kernel_count());
     println!("  cross edges:    {}", g.cross_edge_count());
 
-    // Recall: modal1 cue A1 → should recover modal2 A2 kernel
-    let mut r1 = g.recall_from_modal1(&a1, &cfg);
+    let mut r1 = g.recall_from(&a1, 0, &cfg);
     r1.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     println!("\nrecall_from_modal1(A1 cue):");
     for (idx, score) in r1.iter().take(3) {
@@ -42,8 +53,7 @@ fn main() {
     }
     assert!(!r1.is_empty(), "recall_from_modal1 returned empty");
 
-    // Recall: modal1 cue B1 → should recover modal2 B2 kernel (different top result)
-    let mut r2 = g.recall_from_modal1(&b1, &cfg);
+    let mut r2 = g.recall_from(&b1, 0, &cfg);
     r2.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     println!("\nrecall_from_modal1(B1 cue):");
     for (idx, score) in r2.iter().take(3) {
@@ -59,8 +69,7 @@ fn main() {
         "A1 and B1 cues both resolved to modal2 kernel[{top_a1}] — cross-modal separation failed"
     );
 
-    // Reverse recall: modal2 cue A2 → should recover modal1 A1 kernel
-    let mut r3 = g.recall_from_modal2(&a2, &cfg);
+    let mut r3 = g.recall_from(&a2, 1, &cfg);
     r3.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     println!("\nrecall_from_modal2(A2 cue):");
     for (idx, score) in r3.iter().take(3) {

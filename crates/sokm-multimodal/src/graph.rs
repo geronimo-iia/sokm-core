@@ -37,6 +37,8 @@ where
     pub modal1: KernelGraph<S1, K1>,
     pub modal2: KernelGraph<S2, K2>,
     pub cross: CrossEdgeStore,
+    pub dim1: usize,
+    pub dim2: usize,
 }
 
 impl<S1, S2, K1, K2> GestaltKernelGraph<S1, S2, K1, K2>
@@ -46,11 +48,13 @@ where
     K1: KernelStore + Default,
     K2: KernelStore + Default,
 {
-    pub fn new(edges1: S1, edges2: S2, cfg: &GestaltConfig) -> Self {
+    pub fn new(edges1: S1, edges2: S2, dim1: usize, dim2: usize, cfg: &GestaltConfig) -> Self {
         Self {
             modal1: KernelGraph::new(edges1, &cfg.kernel),
             modal2: KernelGraph::new(edges2, &cfg.kernel),
             cross: CrossEdgeStore::new(),
+            dim1,
+            dim2,
         }
     }
 }
@@ -69,29 +73,44 @@ where
         kernels1: K1,
         edges2: S2,
         kernels2: K2,
+        dim1: usize,
+        dim2: usize,
         cfg: &GestaltConfig,
     ) -> Self {
         Self {
             modal1: KernelGraph::with_store(edges1, kernels1, &cfg.kernel),
             modal2: KernelGraph::with_store(edges2, kernels2, &cfg.kernel),
             cross: CrossEdgeStore::new(),
+            dim1,
+            dim2,
         }
     }
 
     /// Advance both modalities by one tick, then update cross-modal edges.
+    ///
+    /// `x` is a single input vector of length `self.dim1 + self.dim2`.
+    /// It is split at `self.dim1` internally: `x[..self.dim1]` → modal1, `x[self.dim1..]` → modal2.
     ///
     /// Tick sequence: modal1.tick → modal2.tick → compute_scores → cross strengthen
     /// (apply_increments → touch → scale_all). Newly born edges are decayed on birth tick.
     /// The shared `class` constraint applies the same label to both modalities.
     pub fn tick(
         &mut self,
-        x1: &[f64],
-        x2: &[f64],
+        x: &[f64],
         class: Option<u32>,
         current_tick: u64,
         cfg: &GestaltConfig,
         decay: DecayMode,
     ) -> GestaltTickReport {
+        assert_eq!(
+            x.len(),
+            self.dim1 + self.dim2,
+            "x.len() must equal self.dim1 + self.dim2 ({} + {} = {})",
+            self.dim1,
+            self.dim2,
+            self.dim1 + self.dim2
+        );
+        let (x1, x2) = x.split_at(self.dim1);
         let r1 = self
             .modal1
             .tick(x1, class, current_tick, &cfg.sokm, &cfg.kernel, decay);
@@ -137,33 +156,38 @@ where
         }
     }
 
-    /// Recall modal2 activations given a modal1 input vector.
-    /// Returns `(modal2_kernel_idx, score)` sorted descending by score.
-    pub fn recall_from_modal1(&self, x1: &[f64], cfg: &GestaltConfig) -> Vec<(usize, f64)> {
-        let scores1 = compute_scores(self.modal1.kernels(), x1);
-        let modal1_activated: Vec<(usize, f64)> = scores1
-            .iter()
-            .enumerate()
-            .filter(|&(_, &s)| s > 0.0)
-            .map(|(i, &s)| (i, s))
-            .collect();
-        let mut result = cross_propagate_soft(&self.cross, &modal1_activated, cfg.cross.gamma);
-        result.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        result
-    }
+    /// Recall activations in the opposite modality given a cue in modality `src`.
+    ///
+    /// `src = 0`: score modal1 with `x`, propagate through cross edges to modal2.
+    /// `src = 1`: score modal2 with `x`, propagate through cross edges to modal1.
+    /// Returns `(kernel_idx, score)` sorted descending.
+    ///
+    /// # Panics
+    /// Panics if `src > 1`.
+    pub fn recall_from(&self, x: &[f64], src: usize, cfg: &GestaltConfig) -> Vec<(usize, f64)> {
+        assert!(src <= 1, "src must be 0 or 1");
+        debug_assert_eq!(
+            x.len(),
+            if src == 0 { self.dim1 } else { self.dim2 },
+            "x.len() must equal dim{} ({})",
+            src + 1,
+            if src == 0 { self.dim1 } else { self.dim2 }
+        );
+        let activated: Vec<(usize, f64)> = if src == 0 {
+            compute_scores(self.modal1.kernels(), x)
+        } else {
+            compute_scores(self.modal2.kernels(), x)
+        }
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, s)| s > 0.0)
+        .collect();
 
-    /// Recall modal1 activations given a modal2 input vector.
-    /// Returns `(modal1_kernel_idx, score)` sorted descending by score.
-    pub fn recall_from_modal2(&self, x2: &[f64], cfg: &GestaltConfig) -> Vec<(usize, f64)> {
-        let scores2 = compute_scores(self.modal2.kernels(), x2);
-        let modal2_activated: Vec<(usize, f64)> = scores2
-            .iter()
-            .enumerate()
-            .filter(|&(_, &s)| s > 0.0)
-            .map(|(i, &s)| (i, s))
-            .collect();
-        let mut result =
-            cross_propagate_soft_reverse(&self.cross, &modal2_activated, cfg.cross.gamma);
+        let mut result = if src == 0 {
+            cross_propagate_soft(&self.cross, &activated, cfg.cross.gamma)
+        } else {
+            cross_propagate_soft_reverse(&self.cross, &activated, cfg.cross.gamma)
+        };
         result.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         result
     }
@@ -193,6 +217,37 @@ where
     pub fn cross_edge_count(&self) -> usize {
         self.cross.edge_count()
     }
+
+    /// Returns `(kernel_idx, score)` for all kernels with score > 0.0.
+    /// Modal1 kernels use indices `0..modal1.kernel_count()`.
+    /// Modal2 kernels use indices `modal1.kernel_count()..` (offset applied).
+    pub fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
+        let (x1, x2) = x.split_at(self.dim1);
+        let offset = self.modal1.kernel_count();
+        let mut scores: Vec<(usize, f64)> = compute_scores(self.modal1.kernels(), x1)
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, s)| s > 0.0)
+            .collect();
+        scores.extend(
+            compute_scores(self.modal2.kernels(), x2)
+                .into_iter()
+                .enumerate()
+                .filter(|&(_, s)| s > 0.0)
+                .map(|(i, s)| (i + offset, s)),
+        );
+        scores
+    }
+
+    /// Routes by offset: `i < modal1.kernel_count()` → modal1, else modal2.
+    pub fn kernel_class(&self, i: usize) -> Option<u32> {
+        let n1 = self.modal1.kernel_count();
+        if i < n1 {
+            self.modal1.kernels().class_opt(i)
+        } else {
+            self.modal2.kernels().class_opt(i - n1)
+        }
+    }
 }
 
 pub type DefaultGestaltGraph = GestaltKernelGraph<
@@ -207,6 +262,8 @@ impl Default for DefaultGestaltGraph {
         Self::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         )
     }
@@ -225,10 +282,12 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         assert!(g.modal1.kernel_count() > 0 && g.modal2.kernel_count() > 0);
     }
 
@@ -237,14 +296,16 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         let count1 = g.modal1.kernel_count();
         let count2 = g.modal2.kernel_count();
         assert!(count1 > 0 && count2 > 0);
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
         assert_eq!(g.modal1.kernel_count(), count1);
         assert_eq!(g.modal2.kernel_count(), count2);
     }
@@ -254,10 +315,12 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         if g.modal1.kernel_count() > 0 && g.modal2.kernel_count() > 0 {
             assert!(g.cross.edge_count() > 0);
         }
@@ -274,6 +337,8 @@ mod tests {
             k1,
             HashEdgeStore::new(),
             k2,
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig {
@@ -283,21 +348,23 @@ mod tests {
             },
             ..GestaltConfig::default()
         };
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         assert_eq!(g.cross.edge_count(), 0);
     }
 
     #[test]
     fn gestalt_tick_no_cross_strengthening_when_require_class_match_false_and_unlabelled() {
         let mut k1 = DefaultKernelStore::default();
-        k1.push(&[1.0, 0.0], 1.0, None); // unlabelled
+        k1.push(&[1.0, 0.0], 1.0, None);
         let mut k2 = DefaultKernelStore::default();
-        k2.push(&[0.0, 1.0], 1.0, Some(1)); // labelled
+        k2.push(&[0.0, 1.0], 1.0, Some(1));
         let mut g = GestaltKernelGraph::with_stores(
             HashEdgeStore::new(),
             k1,
             HashEdgeStore::new(),
             k2,
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig {
@@ -307,7 +374,7 @@ mod tests {
             },
             ..GestaltConfig::default()
         };
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], None, 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], None, 0, &cfg, DecayMode::Apply);
         assert_eq!(g.cross.edge_count(), 0);
     }
 
@@ -316,13 +383,15 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
         for t in 0..5u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        let result = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+        let result = g.recall_from(&[1.0, 0.0], 0, &cfg);
         assert!(!result.is_empty());
     }
 
@@ -331,10 +400,12 @@ mod tests {
         let g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        let result = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+        let result = g.recall_from(&[1.0, 0.0], 0, &cfg);
         assert!(result.is_empty());
     }
 
@@ -343,14 +414,16 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
         for t in 0..5u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        let r1 = g.recall_from_modal1(&[1.0, 0.0], &cfg);
-        let r2 = g.recall_from_modal2(&[0.0, 1.0], &cfg);
+        let r1 = g.recall_from(&[1.0, 0.0], 0, &cfg);
+        let r2 = g.recall_from(&[0.0, 1.0], 1, &cfg);
         assert!(!r1.is_empty());
         assert!(!r2.is_empty());
     }
@@ -360,13 +433,15 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
         for t in 0..5u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        let result = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+        let result = g.recall_from(&[1.0, 0.0], 0, &cfg);
         assert!(
             !result.is_empty(),
             "Should recall modal2 activations from modal1 input alone"
@@ -378,11 +453,13 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        g.tick(&[0.0, 1.0], &[0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[0.0, 1.0, 0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
         let initial_edges = g.cross.edge_count();
         let (removed1, removed2) = g.compact();
         assert_eq!(removed1, 0);
@@ -402,13 +479,14 @@ mod tests {
             k1,
             HashEdgeStore::new(),
             k2,
+            2,
+            2,
             &GestaltConfig::default(),
         );
         g.cross.set(0, 0, 0.5);
         g.cross.set(1, 0, 0.3);
         assert_eq!(g.cross.edge_count(), 2);
 
-        // Tick at high tick number with p1_kernel=0 → both pre-planted kernels go extinct
         let cfg = GestaltConfig {
             kernel: KernelConfig {
                 p1_kernel: 0,
@@ -424,8 +502,7 @@ mod tests {
             ..GestaltConfig::default()
         };
         g.tick(
-            &[10.0, 10.0],
-            &[10.0, 10.0],
+            &[10.0, 10.0, 10.0, 10.0],
             Some(1),
             100,
             &cfg,
@@ -440,19 +517,18 @@ mod tests {
         assert!(g.cross.edge_count() <= 2);
     }
 
-    // --- Finding #21: GestaltKernelGraph additional tests ---
-
     #[test]
     fn class_none_no_cross_edges_created() {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        // class=None → no cross strengthening
         for t in 0..5u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], None, t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], None, t, &cfg, DecayMode::Apply);
         }
         assert_eq!(g.cross.edge_count(), 0);
     }
@@ -468,6 +544,8 @@ mod tests {
             k1,
             HashEdgeStore::new(),
             k2,
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig {
@@ -477,7 +555,7 @@ mod tests {
             },
             ..GestaltConfig::default()
         };
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         assert!(g.cross.edge_count() > 0);
     }
 
@@ -486,22 +564,21 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig {
             cross: CrossSokmConfig {
-                xi: 5.0, // aggressive decay
+                xi: 5.0,
                 min_weight: 0.01,
                 ..CrossSokmConfig::default()
             },
             ..GestaltConfig::default()
         };
-        // Create edges
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         let edges_after_first = g.cross.edge_count();
-        // Tick with a different input to not restrengthen
-        let report = g.tick(&[0.0, 1.0], &[1.0, 0.0], Some(2), 1, &cfg, DecayMode::Apply);
-        // Decay should have pruned some cross edges if they existed
+        let report = g.tick(&[0.0, 1.0, 1.0, 0.0], Some(2), 1, &cfg, DecayMode::Apply);
         if edges_after_first > 0 {
             assert!(report.cross_pruned > 0 || g.cross.edge_count() < edges_after_first);
         }
@@ -509,7 +586,6 @@ mod tests {
 
     #[test]
     fn inactivity_pruning_fires() {
-        // Use different classes on k1 vs k2 so require_class_match=true blocks restrengthen
         let mut k1 = DefaultKernelStore::default();
         k1.push(&[1.0, 0.0], 1.0, Some(1));
         let mut k2 = DefaultKernelStore::default();
@@ -517,8 +593,8 @@ mod tests {
         let cfg = GestaltConfig {
             cross: CrossSokmConfig {
                 p1: 2,
-                xi: 0.0,         // no weight decay
-                min_weight: 0.0, // no weight pruning
+                xi: 0.0,
+                min_weight: 0.0,
                 require_class_match: true,
                 ..CrossSokmConfig::default()
             },
@@ -529,21 +605,14 @@ mod tests {
             k1,
             HashEdgeStore::new(),
             k2,
+            2,
+            2,
             &cfg,
         );
-        // Manually plant a cross edge touched at tick 0
         g.cross.set(0, 0, 0.5);
         CrossStore::touch(&mut g.cross, 0, 0, 0);
         assert_eq!(g.cross.edge_count(), 1);
-        // Tick far in the future — classes don't match so no restrengthen
-        let report = g.tick(
-            &[1.0, 0.0],
-            &[0.0, 1.0],
-            Some(1),
-            100,
-            &cfg,
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 100, &cfg, DecayMode::Apply);
         assert!(
             report.cross_pruned > 0,
             "Inactivity should prune the stale edge"
@@ -555,11 +624,13 @@ mod tests {
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
         for t in 0..3u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
         let edges_before = g.cross.edge_count();
         let (r1, r2) = g.compact();
@@ -573,11 +644,13 @@ mod tests {
         let g: DefaultGestaltGraph = GestaltKernelGraph::new(
             HashEdgeStore::new(),
             HashEdgeStore::new(),
+            2,
+            2,
             &GestaltConfig::default(),
         );
         let cfg = GestaltConfig::default();
-        let r1 = g.recall_from_modal1(&[1.0, 0.0], &cfg);
-        let r2 = g.recall_from_modal2(&[0.0, 1.0], &cfg);
+        let r1 = g.recall_from(&[1.0, 0.0], 0, &cfg);
+        let r2 = g.recall_from(&[0.0, 1.0], 1, &cfg);
         assert!(r1.is_empty());
         assert!(r2.is_empty());
     }
@@ -586,12 +659,14 @@ mod tests {
     fn new_and_with_stores_equivalence() {
         let cfg = GestaltConfig::default();
         let g1: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         let g2: DefaultGestaltGraph = GestaltKernelGraph::with_stores(
             HashEdgeStore::new(),
             DefaultKernelStore::default(),
             HashEdgeStore::new(),
             DefaultKernelStore::default(),
+            2,
+            2,
             &cfg,
         );
         assert_eq!(g1.kernel_count_modal1(), g2.kernel_count_modal1());
@@ -604,15 +679,14 @@ mod tests {
     fn serde_roundtrip_and_tick() {
         let cfg = GestaltConfig::default();
         let mut g: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         for t in 0..3u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
         let bytes = rmp_serde::to_vec(&g).unwrap();
         let mut g2: DefaultGestaltGraph = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!(g2.cross_edge_count(), g.cross_edge_count());
-        // Should continue ticking without panic
-        g2.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 3, &cfg, DecayMode::Apply);
+        g2.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 3, &cfg, DecayMode::Apply);
     }
 
     // --- Finding #22: Integration tests ---
@@ -621,16 +695,13 @@ mod tests {
     fn integration_train_compact_recall() {
         let cfg = GestaltConfig::default();
         let mut g: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
-        // Train
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         for t in 0..10u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
         assert!(g.cross_edge_count() > 0);
-        // Compact
         g.compact();
-        // Recall still works
-        let result = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+        let result = g.recall_from(&[1.0, 0.0], 0, &cfg);
         assert!(!result.is_empty());
     }
 
@@ -638,13 +709,12 @@ mod tests {
     fn integration_bidirectional_symmetry() {
         let cfg = GestaltConfig::default();
         let mut g: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         for t in 0..10u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        let r1 = g.recall_from_modal1(&[1.0, 0.0], &cfg);
-        let r2 = g.recall_from_modal2(&[0.0, 1.0], &cfg);
-        // Both directions should produce results
+        let r1 = g.recall_from(&[1.0, 0.0], 0, &cfg);
+        let r2 = g.recall_from(&[0.0, 1.0], 1, &cfg);
         assert!(!r1.is_empty());
         assert!(!r2.is_empty());
     }
@@ -653,48 +723,36 @@ mod tests {
     fn integration_cross_modal_decay_to_zero() {
         let cfg = GestaltConfig {
             cross: CrossSokmConfig {
-                xi: 10.0, // extremely aggressive decay
+                xi: 10.0,
                 min_weight: 0.001,
                 ..CrossSokmConfig::default()
             },
             ..GestaltConfig::default()
         };
         let mut g: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
-        // Create edges
-        g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        // Tick many times with unrelated input to decay without strengthening
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         for t in 1..20u64 {
-            g.tick(&[0.5, 0.5], &[0.5, 0.5], Some(2), t, &cfg, DecayMode::Apply);
+            g.tick(&[0.5, 0.5, 0.5, 0.5], Some(2), t, &cfg, DecayMode::Apply);
         }
         assert_eq!(g.cross.edge_count(), 0, "All cross edges should decay to 0");
     }
 
     #[test]
     fn class_association_ranking() {
-        // Train class-1 pair many times; train class-2 pair fewer times.
-        // Recall with class-1 cue should return class-1 modal2 result above class-2.
         let cfg = GestaltConfig::default();
         let mut g: DefaultGestaltGraph =
-            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
-
-        // class-1: modal1=[1,0] paired with modal2=[0,1]
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         for t in 0..15u64 {
-            g.tick(&[1.0, 0.0], &[0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
+            g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        // class-2: modal1=[0,1] paired with modal2=[1,0] (orthogonal, weaker training)
         for t in 15..18u64 {
-            g.tick(&[0.0, 1.0], &[1.0, 0.0], Some(2), t, &cfg, DecayMode::Apply);
+            g.tick(&[0.0, 1.0, 1.0, 0.0], Some(2), t, &cfg, DecayMode::Apply);
         }
-
-        // Recall from class-1 cue
-        let results = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+        let results = g.recall_from(&[1.0, 0.0], 0, &cfg);
         assert!(!results.is_empty(), "recall must return results");
-        // Top result should have a higher score than any class-2 associated kernel
         let top_score = results[0].1;
-        // The class-2 modal2 kernel centroid is at [1,0], far from [0,1]; its score should be lower
         assert!(top_score > 0.0, "top result must have positive score");
-        // Results are sorted descending
         for w in results.windows(2) {
             assert!(w[0].1 >= w[1].1, "results must be sorted descending");
         }

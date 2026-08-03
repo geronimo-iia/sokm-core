@@ -7,11 +7,14 @@ use sokm_multimodal::{DefaultGestaltGraph, GestaltConfig};
 fn main() {
     for &n in &[100usize, 500, 1_000, 2_000] {
         let cfg = GestaltConfig::default();
-        let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), &cfg);
+        let mut g =
+            DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 16, 16, &cfg);
         for i in 0..n {
-            let x1: Vec<f64> = (0..16).map(|j| (i * 16 + j) as f64 * 10.0).collect();
-            let x2: Vec<f64> = (0..16).map(|j| (i * 16 + j) as f64 * 20.0).collect();
-            g.tick(&x1, &x2, Some(0), i as u64, &cfg, DecayMode::Apply);
+            let x: Vec<f64> = (0..16)
+                .map(|j| (i * 16 + j) as f64 * 10.0)
+                .chain((0..16).map(|j| (i * 16 + j) as f64 * 20.0))
+                .collect();
+            g.tick(&x, Some(0), i as u64, &cfg, DecayMode::Apply);
         }
         println!(
             "ticks={n:5}: modal1_kernels={:5} modal2_kernels={:5} cross_edges={:5}",

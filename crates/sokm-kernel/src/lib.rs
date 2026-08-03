@@ -18,6 +18,7 @@ pub mod activation;
 pub mod config;
 pub mod graph;
 pub mod growth;
+pub mod modality;
 pub mod query;
 pub mod stm;
 pub mod store;
@@ -36,3 +37,6 @@ pub use store::{DefaultKernelStore, KernelStore};
 
 // Convenience wrapper — useful for standalone and tests
 pub use graph::{DefaultKernelGraph, KernelGraph, KernelTickReport};
+
+// Modality adapter
+pub use modality::ConfiguredModality;
