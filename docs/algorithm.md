@@ -208,10 +208,14 @@ salience_i = max(0,  1 + α · (e_i^1 · E₁ + e_i^2 · E₂))
 
 All defaults require empirical calibration — Hoya provides no concrete values.
 
-## 11. Gestalt K³ — Cross-modal equations [INFERRED]
+## 11. Cross-modal equations [INFERRED]
 
 Cross-modal propagation extends Hoya Eqs. 4.1, 4.3, 4.7 across modality boundaries.
 Not a verbatim Hoya theorem — labelled [INFERRED].
+
+Two implementations in `sokm-multimodal`:
+- `GestaltKernelGraph` — hard-coded two-modality fast path
+- `ModalNetwork` — N-modality generalisation; same equations, arbitrary directed topology
 
 **Cross-modal soft propagation** (modal1 → modal2):
 `modal2[j] += γ · w_ij · score_i`  for all i where score_i > 0.

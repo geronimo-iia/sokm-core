@@ -26,6 +26,7 @@ Each input vector is scored against every live kernel using a Gaussian (or compa
 - **STM** — short-term memory with min-ε eviction [Hoya p. 164, Eq. 10.5]
 - **Class inheritance** — unlabelled kernels inherit class from co-activated labelled neighbours [Hoya §4.3]
 - **`KernelGraph`** — convenience wrapper combining all of the above into a single `tick()` call
+- **`ConfiguredModality`** — adapter implementing `sokm::Modality` for `KernelGraph` with stored `SokmConfig` + `KernelConfig`; enables use in `ModalNetwork` and any `Box<dyn Modality>` context
 
 Optional SIMD path via `simd` feature (`wide` crate, `f64x4`) for `compute_scores`
 in `tick` — ~2.35× at 358d/10k kernels.
@@ -119,10 +120,11 @@ Intended for use with Instruments CPU Profiler or `perf`.
 ## Crate map
 
 ```
-sokm              ← link layer                        [sokm-core]
-sokm-kernel       ← kernel units, growth, STM (this crate) [sokm-core]
+sokm              ← link layer + Modality trait                [sokm-core]
+sokm-kernel       ← kernel units, growth, STM, ConfiguredModality (this crate) [sokm-core]
 sokm-emotion      ← per-kernel emotion variables, global state [sokm-core]
-sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
+sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
+                    + ModalNetwork (N-modality)                 [sokm-core]
 ```
 
 ## Design notes
@@ -150,6 +152,7 @@ sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
 | `should_grow_direct(store, x, cfg)` | Growth check without edge access — for ECS callers |
 | `compute_scores(store, x)` | Raw activation scores for all live kernels |
 | `Stm::update(idx, store)` / `Stm::blend_output(x, store, alpha)` | STM: record recent activations; blend centroid mean into output |
+| `ConfiguredModality::new(edges, sokm_cfg, kernel_cfg)` | Wrap a `KernelGraph` as a `sokm::Modality`; `tick` delegates to `KernelGraph::tick`, `compact` reindexes edges |
 
 ## MSRV
 

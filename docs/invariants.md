@@ -199,3 +199,28 @@ Edges exist iff `weight > 0.0`. `set(i, j, 0.0)` removes the entry.
 
 **#10** `touch(i, j, tick)` is a no-op when edge (i, j) has no weight entry.
 Never creates a phantom tick entry for a non-existent edge.
+
+---
+
+## 11. ModalNetwork::compact(idx) must reindex all cross edges referencing idx
+
+**Location:** `sokm-multimodal/src/network.rs` — `ModalNetwork::compact()`
+
+**Rule:** When `compact(idx)` is called, `reindex` must be applied to every
+`CrossEdgeStore` where `src == idx` OR `dst == idx` — not just one side.
+
+- `src == idx, dst != idx` → `reindex(&map, &[])`
+- `src != idx, dst == idx` → `reindex(&[], &map)`
+- `src == idx, dst == idx` (self-loop) → `reindex(&map, &map)`
+
+**Why it exists:** `CrossEdgeStore` holds kernel indices independently for both
+the src-side and dst-side. If a compaction map is applied to only one side, the
+other side retains stale indices pointing to extinct or remapped kernels.
+
+**What breaks:** Stale indices on either side of a cross edge cause `recall` and
+`cross_strengthen_deltas` to reference wrong kernels silently. No panic —
+silent wrong results.
+
+**Where enforced in code:**
+- `sokm-multimodal/src/network.rs` — `compact()` `match (src == idx, dst == idx)` arm.
+- Covered by test: `compact_reindexes_cross_edges` in `network.rs`.

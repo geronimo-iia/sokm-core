@@ -32,6 +32,8 @@ the correct Hoya update order (kernel tick → per-kernel update → global stat
 - **Attentive condition** — gates whether the system is focused or distressed [Hoya Eq. 10.7]
 - **Salience scoring** — per-kernel multiplier for emotion-weighted recall (enabled via `alpha > 0`)
 - **Pluggable `GlobalEmotionPolicy`** — `IdentityPolicy` (exact Hoya), `ClampPolicy`, `DecayPolicy`
+- **`impl Modality for EmotionalKernelGraph`** — direct `Modality` implementation using `emotion.optimal` as `e_target`; enables use in `ModalNetwork`
+- **`EmotionalConfiguredModality`** — adapter with mutable `e_target` for phase-driven variation (Hoya HA-GRNN training phases)
 
 ## Usage
 
@@ -151,10 +153,12 @@ Attentive after silence:
 ## Crate map
 
 ```
-sokm              ← link layer                              [sokm-core]
-sokm-kernel       ← kernel units, growth, STM               [sokm-core]
-sokm-emotion      ← per-kernel emotion variables, global state (this crate) [sokm-core]
-sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
+sokm              ← link layer + Modality trait                [sokm-core]
+sokm-kernel       ← kernel units, growth, STM, ConfiguredModality [sokm-core]
+sokm-emotion      ← per-kernel emotion variables, global state,
+                    EmotionalConfiguredModality (this crate)   [sokm-core]
+sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
+                    + ModalNetwork (N-modality)                 [sokm-core]
 ```
 
 ## API
@@ -173,6 +177,7 @@ sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
 | `salience(emotions, activated, alpha)` | Compute per-kernel salience scores |
 | `EmotionConfig` | `lambda_e`, `theta_e`, `optimal`, `alpha` |
 | `EmotionalGraphConfig` | Bundles `sokm`, `kernel`, `emotion` configs |
+| `EmotionalConfiguredModality::new(edges, cfg)` | `Modality` adapter with mutable `e_target`; `set_e_target([e1, e2])` for phase-driven variation |
 
 ## Design notes
 

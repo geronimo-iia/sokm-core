@@ -4,7 +4,7 @@
 [![Docs.rs](https://docs.rs/sokm/badge.svg)](https://docs.rs/sokm)
 [![License](https://img.shields.io/crates/l/sokm.svg)](LICENSE-MIT)
 
-Hebbian link mechanics for SOKM (Self-Organizing Kernel Memory) — decay, strengthen, prune, propagate over a sparse weighted graph.
+Hebbian link mechanics and modality contract for SOKM (Self-Organizing Kernel Memory) — decay, strengthen, prune, propagate over a sparse weighted graph, plus the `Modality` trait that all SOKM modality implementations satisfy.
 
 Implements the link-weight layer from Tetsuya Hoya (2005),
 *Artificial Mind System: Kernel Memory Approach*.
@@ -19,13 +19,18 @@ This crate is the foundation layer. For kernel units and growth, see
 - **Prune** — removes edges below a weight floor or inactive beyond `p1` ticks [Hoya §4]
 - **Propagate** — spreads activation through the graph, binary or soft [Hoya Eqs. 4.3–4.4]
 - **`tick`** — runs all four steps in one call; `DecayMode::Skip` bypasses decay (use for bulk import)
+- **`Modality` trait** — object-safe contract for any SOKM modality: `score`, `tick`, `compact`, `kernel_count`, `kernel_class`
+- **`ModalInput`** — `{ class: Option<u32>, event_time: u64 }` — input to `Modality::tick`
+- **`ModalityReport`** — `{ activated, grew, newly_extinct, event_time }` — output of `Modality::tick`
 
 ## Usage
 
 ```toml
 [dependencies]
-sokm = "0.1"
+sokm = "0.4"
 ```
+
+### Hebbian link mechanics
 
 ```rust
 use sokm::{HashEdgeStore, SokmConfig, tick};
@@ -40,6 +45,18 @@ let report = tick(&mut store, &activated, 1, &cfg, false);
 
 assert_eq!(report.strengthened, 1);
 println!("strengthened: {}, pruned: {}", report.strengthened, report.pruned);
+```
+
+### `Modality` trait
+
+```rust
+use sokm::{ModalInput, ModalityReport, Modality};
+
+// Any SOKM modality (ConfiguredModality, EmotionalConfiguredModality,
+// ConfiguredGestaltModality, ModalNetwork, ...) implements this trait.
+fn run_one_tick(m: &mut dyn Modality, x: &[f64], t: u64) -> ModalityReport {
+    m.tick(x, &ModalInput { class: Some(0), event_time: t })
+}
 ```
 
 ## Edge store backends
@@ -106,11 +123,34 @@ Covers `tick`, `decay`, `strengthen`, `prune`, `propagate_soft`, and
 ## Crate map
 
 ```
-sokm              ← link layer (this crate)          [sokm-core]
-sokm-kernel       ← kernel units, growth, STM        [sokm-core]
+sokm              ← link layer + Modality trait (this crate)   [sokm-core]
+sokm-kernel       ← kernel units, growth, STM                  [sokm-core]
 sokm-emotion      ← per-kernel emotion variables, global state [sokm-core]
-sokm-multimodal   ← Gestalt K³ cross-modal memory    [sokm-core]
+sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
+                    + ModalNetwork (N-modality)                 [sokm-core]
 ```
+
+## API
+
+### Hebbian link
+
+| Symbol | Description |
+|--------|-------------|
+| `tick(store, activated, t, cfg, dry_run)` | Decay + strengthen + prune in one call |
+| `propagate(store, fired, cfg)` | Binary propagation [Hoya Eq. 4.4] |
+| `propagate_soft(store, scores, cfg)` | Graded propagation [Hoya Eq. 4.3] |
+| `HashEdgeStore<N>` | HashMap-backed edge store |
+| `SparseEdgeStore<N>` | CSR-backed edge store (production) |
+| `EdgeStore` | Trait for custom backends |
+| `SokmConfig` | `xi`, `gamma`, `delta`, `w_init`, `w_max`, `min_weight`, `p1` |
+
+### Modality contract
+
+| Symbol | Description |
+|--------|-------------|
+| `Modality` | Object-safe trait: `score`, `tick`, `compact`, `kernel_count`, `kernel_class` |
+| `ModalInput` | `{ class: Option<u32>, event_time: u64 }` |
+| `ModalityReport` | `{ activated: Vec<(usize, Option<u32>)>, grew: bool, newly_extinct: usize, event_time: u64 }` |
 
 ## Design notes
 
