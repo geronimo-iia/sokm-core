@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GestaltConfig` no longer contains `dim1`/`dim2`; derives `Default`
 - `CrossConfigError::InvalidDim1` and `InvalidDim2` variants removed
 - `impl Modality for GestaltKernelGraph` removed — replaced by `ConfiguredGestaltModality`; `score()` and `kernel_class()` promoted to struct methods
+- `ModalInput.tick` renamed to `ModalInput.event_time` — signals temporal coordinate, not internal counter — breaking change
+- `ModalityReport` gains `event_time: u64` echoed from input — self-contained record for the composition layer
 
 
 ## [0.3.0] - 2026-07-30
