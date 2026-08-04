@@ -15,13 +15,28 @@ pub struct ModalInput {
 /// and recall calls `score()` directly (pure, no tick). At 10k kernels a dense
 /// `Vec<f64>` per tick with no consumer is pure waste.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ModalityReport {
     /// Activated kernels with their class labels. Sparse — score > 0.0 only.
     pub activated: Vec<(usize, Option<u32>)>,
     pub grew: bool,
     pub newly_extinct: usize,
+    /// Kernels that inherited a class label this tick via label inheritance. `(kernel_idx, class)`.
+    pub newly_labelled: Vec<(usize, u32)>,
     /// Echoed from `ModalInput.event_time`. Self-contained record for the composition layer.
     pub event_time: u64,
+}
+
+impl ModalityReport {
+    pub fn new(
+        activated: Vec<(usize, Option<u32>)>,
+        grew: bool,
+        newly_extinct: usize,
+        newly_labelled: Vec<(usize, u32)>,
+        event_time: u64,
+    ) -> Self {
+        Self { activated, grew, newly_extinct, newly_labelled, event_time }
+    }
 }
 
 /// Minimal behavioral contract for a modality in a multi-modality system.

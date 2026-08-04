@@ -29,12 +29,7 @@ where
             .filter(|&(_, s)| *s > 0.0)
             .map(|(i, _)| (i, self.graph.kernels().class_opt(i)))
             .collect();
-        ModalityReport {
-            activated,
-            grew: report.kernel.grew,
-            newly_extinct: report.kernel.newly_extinct,
-            event_time: input.event_time,
-        }
+        ModalityReport::new(activated, report.kernel.grew, report.kernel.newly_extinct, report.kernel.newly_labelled, input.event_time)
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {
@@ -101,12 +96,7 @@ where
             .filter(|&(_, s)| *s > 0.0)
             .map(|(i, _)| (i, self.graph.graph.kernels().class_opt(i)))
             .collect();
-        ModalityReport {
-            activated,
-            grew: report.kernel.grew,
-            newly_extinct: report.kernel.newly_extinct,
-            event_time: input.event_time,
-        }
+        ModalityReport::new(activated, report.kernel.grew, report.kernel.newly_extinct, report.kernel.newly_labelled, input.event_time)
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {

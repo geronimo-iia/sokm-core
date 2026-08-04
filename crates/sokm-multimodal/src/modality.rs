@@ -69,12 +69,17 @@ where
                 .filter(|&(_, &s)| s > 0.0)
                 .map(|(i, _)| (i + offset, self.graph.modal2.kernels().class_opt(i))),
         );
-        ModalityReport {
+        let mut newly_labelled = report.modal1.newly_labelled;
+        newly_labelled.extend(
+            report.modal2.newly_labelled.iter().map(|&(idx, class)| (idx + offset, class))
+        );
+        ModalityReport::new(
             activated,
-            grew: report.modal1.grew || report.modal2.grew,
-            newly_extinct: report.modal1.newly_extinct + report.modal2.newly_extinct,
-            event_time: input.event_time,
-        }
+            report.modal1.grew || report.modal2.grew,
+            report.modal1.newly_extinct + report.modal2.newly_extinct,
+            newly_labelled,
+            input.event_time,
+        )
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {
