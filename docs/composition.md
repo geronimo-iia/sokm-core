@@ -42,13 +42,16 @@ pub struct ModalInput {
 }
 ```
 
-`ModalityReport` is what the modality returns:
+`ModalityReport` is what the modality returns. It is `#[non_exhaustive]` — construct via
+`ModalityReport::new(...)` outside the `sokm` crate:
 
 ```rust
+// fields (read freely; construct via ModalityReport::new outside sokm crate)
 pub struct ModalityReport {
     pub activated: Vec<(usize, Option<u32>)>, // (kernel_idx, class)
     pub grew: bool,
     pub newly_extinct: usize,
+    pub newly_labelled: Vec<(usize, u32)>,    // (kernel_idx, class) — inherited this tick
     pub event_time: u64,                       // echoed from input
 }
 ```

@@ -24,7 +24,7 @@ Each input vector is scored against every live kernel using a Gaussian (or compa
 - **One-pass growth** — new kernel grown only when no existing kernel is excited [Hoya §3.4]
 - **Early-exit growth check** — O(1) on familiar input, O(N·D) worst case
 - **STM** — short-term memory with min-ε eviction [Hoya p. 164, Eq. 10.5]
-- **Class inheritance** — unlabelled kernels inherit class from co-activated labelled neighbours [Hoya §4.3]
+- **Class inheritance** — unlabelled kernels inherit class from co-activated labelled neighbours [Hoya §4.3]; newly labelled `(kernel_idx, class)` pairs reported in `KernelTickReport::newly_labelled`
 - **`KernelGraph`** — convenience wrapper combining all of the above into a single `tick()` call
 - **`ConfiguredModality`** — adapter implementing `sokm::Modality` for `KernelGraph` with stored `SokmConfig` + `KernelConfig`; enables use in `ModalNetwork` and any `Box<dyn Modality>` context
 
@@ -110,6 +110,32 @@ Classification:
 ```
 
 ```bash
+cargo run -p sokm-kernel --example taxonomy
+```
+
+Demonstrates `ClassRegistry`, `NetworkOntology`, and the `newly_labelled` event surface.
+Grows two kernels (one unlabelled, one labelled `bark`), co-activates them until the
+inheritance threshold is reached, then reports the human-readable label transition.
+
+```text
+=== Class taxonomy ===
+  1 → bark
+  2 → engine
+
+Reverse lookup 'bark'    → Some(1)
+Next available id          → 3
+
+=== newly_labelled events (inherit_threshold=3) ===
+tick 0: grew=true unlabelled kernel seeded at [0,0]
+tick 1: grew=true labelled kernel (class=bark) seeded at [2,0]
+tick 4: kernel 0 inherited → audio/bark
+
+After 11 ticks: 2 kernel(s)
+  kernel 0 → bark
+  kernel 1 → bark
+```
+
+```bash
 cargo build --release -p sokm-kernel --example profile_gaussian
 ./target/release/examples/profile_gaussian
 ```
@@ -144,8 +170,8 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | Symbol | Description |
 |--------|-------------|
 | `KernelGraph::new(edges, cfg)` | Create graph; takes edge store by move |
-| `KernelGraph::tick(x, label, t, sokm_cfg, kernel_cfg, dry_run)` | One learning step: activate → grow → strengthen → decay → prune → propagate. Returns `TickReport` |
-| `TickReport` | `grew: bool`, `best: Option<usize>`, `activated: Vec<(usize, f64)>` |
+| `KernelGraph::tick(x, label, t, sokm_cfg, kernel_cfg, dry_run)` | One learning step: activate → grow → strengthen → decay → prune → propagate. Returns `KernelTickReport` |
+| `KernelTickReport` | `grew: bool`, `best: Option<usize>`, `activated: Vec<(usize, f64)>`, `scores: Vec<f64>`, `newly_labelled: Vec<(usize, u32)>` |
 | `KernelGraph::propagate_soft(x, cfg)` | Score all kernels then spread activation through edges |
 | `KernelGraph::best_match(x, cfg)` | Return kernel index with highest propagated score |
 | `DefaultKernelStore::push(centroid, sigma, label)` | Add kernel manually (bypasses growth rule) |

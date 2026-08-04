@@ -37,7 +37,7 @@ edges strengthen/decay/prune — prevents intra-tick order dependency.
 - **Cross-modal Hebbian edges** — strengthen on co-activation, decay each tick (`xi`), prune by weight (`min_weight`) or inactivity (`p1`)
 - **Multi-hop recall** — `recall(src, x, dst)` single-hop; `recall_path(x, &[a,b,c])` arbitrary chain
 - **Topology queries** — `has_connection(src, dst)`, `connections()` iterator over registered edges
-- **`ModalNetworkBuilder`** — reconstruct a `ModalNetwork` from independently serialised modalities and edge stores
+- **`ModalNetworkBuilder`** — reconstruct a `ModalNetwork` from independently serialised modalities and edge stores; optionally attach `ModalityDescriptor` metadata via `with_descriptor` and retrieve a `NetworkOntology` via `build_with_ontology`
 - **Pluggable `CrossStore`** — `CrossEdgeStore` (HashMap-backed) is the default; implement `CrossStore` for custom backends
 - **`GestaltConfig`** — single config bundles `SokmConfig`, `KernelConfig`, `CrossSokmConfig`
 
@@ -111,6 +111,37 @@ for (idx, score) in &results {
 // Two-hop recall: audio → semantic → visual (requires connect(semantic, visual))
 net.connect(semantic, visual);
 let results = net.recall_path(&[1.0, 0.0], &[audio, semantic, visual]);
+```
+
+### Building with ontology
+
+```rust
+use sokm::{HashEdgeStore, ModalInput, ModalityDescriptor};
+use sokm_kernel::ConfiguredModality;
+use sokm_multimodal::{CrossSokmConfig, GestaltConfig, ModalNetworkBuilder};
+
+let cfg = GestaltConfig::default();
+let cross_cfg = CrossSokmConfig::default();
+
+let (mut net, ontology) = ModalNetworkBuilder::new(cross_cfg)
+    .add_modality(Box::new(ConfiguredModality::new(
+        HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())))
+    .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() })
+    .add_modality(Box::new(ConfiguredModality::new(
+        HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())))
+    .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
+    .build_with_ontology();
+
+// Tick and inspect newly_labelled events
+let inputs = [
+    ModalInput { class: Some(1), event_time: 0 },
+    ModalInput { class: Some(1), event_time: 0 },
+];
+let report = net.tick(&[&[1.0, 0.0], &[0.8, 0.2]], &inputs);
+for (modal_idx, kernel_idx, class) in &report.newly_labelled {
+    let label = ontology.describe_activation(*modal_idx, Some(*class));
+    println!("kernel {kernel_idx} in {label} newly labelled");
+}
 ```
 
 ## Features
@@ -249,6 +280,29 @@ ticks= 2000: modal1_kernels= 2000 modal2_kernels= 2000 cross_edges=  460
 ```
 
 ```bash
+cargo run -p sokm-multimodal --example ontology
+```
+
+Demonstrates `build_with_ontology`, per-modality descriptors, and `NetworkTickReport::newly_labelled`.
+Builds a two-modality network (audio + semantic), seeds one unlabelled and one labelled kernel per
+modality, then observes class inheritance events reported as `(modal_idx, kernel_idx, class)` triples.
+
+```text
+=== Modality ontology ===
+  modality 0: audio (domain=Some("acoustic"))
+  modality 1: semantic (domain=Some("text"))
+
+tick 4: modal=0 kernel=0 → audio/bark
+tick 4: modal=1 kernel=0 → semantic/topic
+
+=== describe_activation ===
+  audio/bark
+  semantic/topic
+  audio/unlabelled
+  unknown_99/bark
+```
+
+```bash
 cargo run -p sokm-multimodal --example memory_footprint
 ```
 
@@ -264,7 +318,7 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetwork::add_modality(Box<dyn Modality>)` | Register modality; returns its index |
 | `ModalNetwork::connect(src, dst)` | Register directed cross edge; panics if out-of-bounds or duplicate |
 | `ModalNetwork::tick(&[&[f64]], &[ModalInput])` | Two-phase tick: all modalities first, cross-strengthen after. Returns `NetworkTickReport` |
-| `NetworkTickReport` | `modalities: Vec<ModalityReport>`, `cross_strengthened: usize`, `cross_pruned: usize` |
+| `NetworkTickReport` | `#[non_exhaustive]` — `modalities: Vec<ModalityReport>`, `cross_strengthened: usize`, `cross_pruned: usize`, `newly_labelled: Vec<(usize, usize, u32)>` |
 | `ModalNetwork::recall(src, x, dst)` | Score `src` with `x`, propagate to `dst`. Returns `(kernel_idx, score)` sorted descending |
 | `ModalNetwork::recall_path(x, &[usize])` | Multi-hop recall through a chain of modality indices |
 | `ModalNetwork::compact(idx)` | Compact modality at `idx`; reindexes all cross edges referencing it |
@@ -272,8 +326,10 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetwork::connections()` | Iterate over all registered `(src, dst)` pairs |
 | `ModalNetworkBuilder::new(cross_cfg)` | Start builder for reconstruction from serialised components |
 | `ModalNetworkBuilder::add_modality(...)` | Chain: add a modality |
+| `ModalNetworkBuilder::with_descriptor(ModalityDescriptor)` | Chain: attach descriptor to the last-added modality (must follow `add_modality`) |
 | `ModalNetworkBuilder::restore_cross(src, dst, CrossEdgeStore)` | Chain: restore a serialised edge store |
 | `ModalNetworkBuilder::build()` | Consume builder, return `ModalNetwork` |
+| `ModalNetworkBuilder::build_with_ontology()` | Consume builder, return `(ModalNetwork, NetworkOntology)` |
 
 ### `GestaltKernelGraph`
 

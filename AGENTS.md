@@ -11,16 +11,20 @@ This file is a quick-reference — those two are authoritative.
 
 ```
 crates/
-  sokm/            # link layer — decay, strengthen, prune, propagate
-  sokm-kernel/     # kernel layer — activation, growth, STM, KernelGraph
+  sokm/            # link layer — decay, strengthen, prune, propagate; ClassRegistry, NetworkOntology
+  sokm-kernel/     # kernel layer — activation, growth, STM, KernelGraph, KernelTickReport
   sokm-emotion/    # emotion layer — per-kernel vars, global state, policy
-  sokm-multimodal/ # multimodal layer — Gestalt K³ cross-modal memory
+  sokm-multimodal/ # multimodal layer — Gestalt K³ cross-modal memory, ModalNetwork
 docs/
   algorithm.md    # Hoya equations, tick loop steps — READ FIRST
   invariants.md   # cross-crate invariants — READ FIRST
+  composition.md  # adapter selection and composition patterns
+  taxonomy.md     # ClassRegistry, NetworkOntology, newly_labelled, LLM management loop
   decisions/      # architectural decisions by version
+  improvements/   # proposed features not yet planned
 .claude/
   plans/          # implementation plans (YYYY-MM-DD-<feature-name>.md)
+  design/         # design documents for in-progress or planned features
 ```
 
 ## Crate layers
@@ -38,9 +42,12 @@ Layer 3   sokm-multimodal — Gestalt K³ cross-modal memory
 ## Crate responsibilities
 
 - **`sokm`** — pure Hebbian edge mechanics. Generic over `K: Hash + Eq + Copy`. No knowledge of
-  kernel types, class labels, or activation scoring.
+  kernel types, class labels, or activation scoring. Also owns the advisory class taxonomy:
+  `ClassEntry`, `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology`, `ModalityReport::new`.
 - **`sokm-kernel`** — kernel lifecycle: growth, activation scoring, STM, class inheritance.
   `KernelGraph` is the stateful wrapper combining all steps into one `tick()` call.
+  `KernelTickReport::newly_labelled: Vec<(usize, u32)>` — `(kernel_idx, class)` pairs for
+  kernels that inherited a label this tick.
   Free functions (`compute_scores`, `best_match`, `should_grow_direct`) are pure and testable
   in isolation.
 - **`sokm-emotion`** — per-kernel emotion variables and global 2D mood state. Wraps `KernelGraph`
@@ -51,6 +58,20 @@ Layer 3   sokm-multimodal — Gestalt K³ cross-modal memory
   is the concrete alias. Tick: `modal1.tick` → `modal2.tick` → cross strengthen → decay → prune.
   Recall: `recall_from_modal1` / `recall_from_modal2`. Cross-modal propagation is \[INFERRED\] —
   Hoya Eqs. 4.1, 4.3, 4.7 applied cross-modally. `sources()` is O(E) — see `.claude/note-sources-o-e-reverse-scan.md`.
+  `ModalNetworkBuilder::build_with_ontology()` returns `(ModalNetwork, NetworkOntology)`.
+  `NetworkTickReport::newly_labelled: Vec<(usize, usize, u32)>` — `(modal_idx, kernel_idx, class)`
+  triples aggregated from all modality reports.
+
+## Advisory taxonomy — do not read at tick time
+
+`ClassRegistry` and `NetworkOntology` are purely advisory. No algorithm path reads them.
+They are side-channel data for LLM agents and serialization backends. Mutating them between
+ticks is always safe. The registry is **not** required to be complete — a kernel may carry a
+class id with no corresponding entry.
+
+`NetworkOntology` serializes independently of `ModalNetwork` (`ModalNetwork` is not `Serialize`).
+`build_with_ontology()` is the builder path. Indices are positional — ontology modality N
+corresponds to `ModalNetwork` modality N.
 
 ## Design invariants — do not change without understanding these
 
@@ -80,6 +101,13 @@ Full rationale: `docs/invariants.md` and `docs/decisions/`.
   Guarded by `debug_assert_eq!` at end of `EmotionalKernelGraph::tick`.
 - **`KernelTickReport::scores` reuse**: `EmotionalKernelGraph::tick` must use `report.scores`
   for `update_global_emotion` — never recompute gaussian scores on the same input.
+- **`ModalityReport` is `#[non_exhaustive]`**: external crates must construct it via
+  `ModalityReport::new(...)`, not struct literal syntax. Internal `sokm` code may still
+  use struct literals.
+- **`with_descriptor` ordering**: `ModalNetworkBuilder::with_descriptor` must be called
+  immediately after `add_modality` for the same modality. It asserts `modality_count() > 0`
+  and attaches the descriptor to the last-added modality by index. Calling it before any
+  `add_modality` panics.
 
 ## Hoya equation quick-reference
 
@@ -104,6 +132,13 @@ Full derivations: `docs/algorithm.md`.
 - Rust 1.95, edition 2024
 - `rustfmt.toml` max_width=100
 - `clippy.toml` `avoid-breaking-exported-api = false`
+
+## Examples
+
+```bash
+cargo run -p sokm-kernel --example taxonomy       # ClassRegistry, NetworkOntology, newly_labelled
+cargo run -p sokm-multimodal --example ontology   # build_with_ontology, NetworkTickReport::newly_labelled
+```
 
 ## Commands
 

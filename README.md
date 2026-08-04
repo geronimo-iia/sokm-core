@@ -102,16 +102,19 @@ Upper layers — episodic memory — are built on top of these primitives and li
 
 - [Algorithm reference](docs/algorithm.md) — equations, parameters, tick() loop order (Hoya 2005)
 - [Invariants](docs/invariants.md) — invariants that must hold across the codebase
+- [Composition guide](docs/composition.md) — how crates fit together; choosing an adapter
+- [Cross-modal memory](docs/cross-modal.md) — cross-edge lifecycle, calibration, async notes
+- [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop
 - [Decisions](docs/decisions/README.md) — architectural decisions and rationale
 
 ## Usage
 
 ```toml
 [dependencies]
-sokm = "0.2"
-sokm-kernel = "0.2"
-sokm-emotion = "0.2"        # optional — emotion layer
-sokm-multimodal = "0.3"     # optional — cross-modal Gestalt K³ memory
+sokm = "0.4"
+sokm-kernel = "0.4"
+sokm-emotion = "0.4"        # optional — emotion layer
+sokm-multimodal = "0.4"     # optional — cross-modal Gestalt K³ memory
 ```
 
 **Kernel layer** — grow and activate kernels:
@@ -166,6 +169,25 @@ let results = g.recall_from_modal1(&[1.0, 0.0, 0.0, 0.0], &cfg);
 ```
 
 See also: [convergence](crates/sokm-multimodal/examples/convergence.rs) — two-class separation across modalities, [compact_lifecycle](crates/sokm-multimodal/examples/compact_lifecycle.rs) — extinct kernel pruning and reindex.
+
+**Class taxonomy and ontology** — name concepts and modalities, track self-organised labels:
+
+```rust
+use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
+
+let mut registry = ClassRegistry::default();
+registry.register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+assert_eq!(registry.class_for_name("bark"), Some(1));
+assert_eq!(registry.next_available(), 2);
+
+let mut ontology = NetworkOntology::default();
+ontology.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+ontology.classes = registry;
+assert_eq!(ontology.describe_activation(0, Some(1)), "audio/bark");
+assert_eq!(ontology.describe_activation(0, None),    "audio/unlabelled");
+```
+
+See also: [taxonomy guide](docs/taxonomy.md) — full registry API, `newly_labelled` events, LLM loop, serialization.
 
 ## MSRV
 

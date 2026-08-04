@@ -6,7 +6,7 @@ This file covers decisions intrinsic to the `sokm`, `sokm-kernel`, `sokm-emotion
 `sokm-multimodal` crates. Decisions for upper layers (memory, store, encoder, MCP) are out of
 scope for this repo.
 
-## v0.4.0 — 2026-07-31
+## v0.4.0 — 2026-07-31 / 2026-08-04
 
 ### Architecture
 
@@ -17,6 +17,8 @@ scope for this repo.
 | [gestalt-design](0.4.0/gestalt-design.md) | dims owned by graph, single input split internally, `ConfiguredGestaltModality` as the correct `Modality` adapter |
 | [modal-input-event-time](0.4.0/modal-input-event-time.md) | `ModalInput.tick` → `event_time`; `ModalityReport.event_time` echoed from input — self-contained record for composition layer |
 | [modal-network](0.4.0/modal-network.md) | `ModalNetwork` in `sokm-multimodal` — N-modality directed topology, two-phase tick, `ModalNetworkBuilder` for reconstruction; no serde on the network itself |
+| [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer; all types zero-dep on `sokm-multimodal`; `ModalityReport` gains `#[non_exhaustive]` + constructor |
+| [newly-labelled-event-surface](0.4.0/newly-labelled-event-surface.md) | `KernelTickReport::newly_labelled` changed from `usize` to `Vec<(usize, u32)>`; propagated through `ModalityReport` and `NetworkTickReport` |
 
 ## v0.3.0 — 2026-07-30
 

@@ -21,7 +21,11 @@ This crate is the foundation layer. For kernel units and growth, see
 - **`tick`** — runs all four steps in one call; `DecayMode::Skip` bypasses decay (use for bulk import)
 - **`Modality` trait** — object-safe contract for any SOKM modality: `score`, `tick`, `compact`, `kernel_count`, `kernel_class`
 - **`ModalInput`** — `{ class: Option<u32>, event_time: u64 }` — input to `Modality::tick`
-- **`ModalityReport`** — `{ activated, grew, newly_extinct, event_time }` — output of `Modality::tick`
+- **`ModalityReport`** — `{ activated, grew, newly_extinct, newly_labelled, event_time }` — output of `Modality::tick`; `#[non_exhaustive]`, construct via `ModalityReport::new`
+- **`ClassRegistry`** — human-readable name map for class `u32` ids; advisory, never in hot path
+- **`ClassEntry`** — one named concept: `name`, `description`, `created_tick`
+- **`ModalityDescriptor`** — human-readable metadata for one modality namespace: `name`, `description`, `domain`, `input_dim`
+- **`NetworkOntology`** — index-aligned registry for a `ModalNetwork`: `Vec<ModalityDescriptor>` + `ClassRegistry`; serializable independently of the network
 
 ## Usage
 
@@ -55,8 +59,59 @@ use sokm::{ModalInput, ModalityReport, Modality};
 // Any SOKM modality (ConfiguredModality, EmotionalConfiguredModality,
 // ConfiguredGestaltModality, ModalNetwork, ...) implements this trait.
 fn run_one_tick(m: &mut dyn Modality, x: &[f64], t: u64) -> ModalityReport {
-    m.tick(x, &ModalInput { class: Some(0), event_time: t })
+    let report = m.tick(x, &ModalInput { class: Some(0), event_time: t });
+    for (kernel_idx, class) in &report.newly_labelled {
+        println!("kernel {kernel_idx} inherited class {class}");
+    }
+    report
 }
+```
+
+### Class taxonomy
+
+```rust
+use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
+
+// Build a registry — pure advisory, never in a hot path
+let mut registry = ClassRegistry::default();
+registry.register(1, ClassEntry { name: "facts".into(), description: None, created_tick: 0 });
+registry.register(2, ClassEntry { name: "tasks".into(), description: None, created_tick: 0 });
+
+// Reverse lookup: name → u32
+assert_eq!(registry.class_for_name("facts"), Some(1));
+
+// Next unoccupied id for a new concept
+assert_eq!(registry.next_available(), 3);
+
+// Readable label even for unregistered ids
+assert_eq!(registry.get_or_name(99), "class_99");
+```
+
+### Modality ontology
+
+```rust
+use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
+
+let mut ontology = NetworkOntology::default();
+ontology.add_modality(ModalityDescriptor {
+    name: "audio".into(),
+    domain: Some("acoustic".into()),
+    ..Default::default()
+});
+ontology.add_modality(ModalityDescriptor {
+    name: "semantic".into(),
+    domain: Some("text".into()),
+    ..Default::default()
+});
+ontology.classes.register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+
+// Human-readable activation label
+assert_eq!(ontology.describe_activation(0, Some(1)), "audio/bark");
+assert_eq!(ontology.describe_activation(0, None),    "audio/unlabelled");
+assert_eq!(ontology.describe_activation(9, Some(1)), "unknown_9/bark");
+
+// Reverse lookup for LLM agents
+assert_eq!(ontology.modality_by_name("audio").map(|(i, _)| i), Some(0));
 ```
 
 ## Edge store backends
@@ -150,7 +205,21 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 |--------|-------------|
 | `Modality` | Object-safe trait: `score`, `tick`, `compact`, `kernel_count`, `kernel_class` |
 | `ModalInput` | `{ class: Option<u32>, event_time: u64 }` |
-| `ModalityReport` | `{ activated: Vec<(usize, Option<u32>)>, grew: bool, newly_extinct: usize, event_time: u64 }` |
+| `ModalityReport` | `#[non_exhaustive]` — construct via `ModalityReport::new(activated, grew, newly_extinct, newly_labelled, event_time)` |
+| `ModalityReport::activated` | `Vec<(usize, Option<u32>)>` — `(kernel_idx, class)` for each activated kernel |
+| `ModalityReport::grew` | `bool` — new kernel grown this tick |
+| `ModalityReport::newly_extinct` | `usize` — kernels that became extinct this tick |
+| `ModalityReport::newly_labelled` | `Vec<(usize, u32)>` — `(kernel_idx, class)` for kernels that inherited a label this tick |
+| `ModalityReport::event_time` | `u64` — echoed from `ModalInput` |
+
+### Class taxonomy
+
+| Symbol | Description |
+|--------|-------------|
+| `ClassEntry` | `{ name: String, description: Option<String>, created_tick: u64 }` |
+| `ClassRegistry` | `register`, `get`, `get_or_name`, `contains`, `class_for_name`, `next_available`, `remove`, `iter`, `len`, `is_empty` |
+| `ModalityDescriptor` | `{ name: String, description: Option<String>, domain: Option<String>, input_dim: Option<usize> }` |
+| `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `describe_class`, `describe_activation` |
 
 ## Design notes
 
