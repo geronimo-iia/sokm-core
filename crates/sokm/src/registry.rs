@@ -1,0 +1,237 @@
+use std::collections::HashMap;
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone)]
+pub struct ClassEntry {
+    pub name: String,
+    pub description: Option<String>,
+    pub created_tick: u64,
+}
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default)]
+pub struct ClassRegistry {
+    entries: HashMap<u32, ClassEntry>,
+}
+
+impl ClassRegistry {
+    pub fn register(&mut self, class: u32, entry: ClassEntry) -> Option<ClassEntry> {
+        self.entries.insert(class, entry)
+    }
+
+    pub fn get(&self, class: u32) -> Option<&ClassEntry> {
+        self.entries.get(&class)
+    }
+
+    pub fn contains(&self, class: u32) -> bool {
+        self.entries.contains_key(&class)
+    }
+
+    pub fn get_or_name(&self, class: u32) -> String {
+        self.entries
+            .get(&class)
+            .map(|e| e.name.clone())
+            .unwrap_or_else(|| format!("class_{class}"))
+    }
+
+    /// Reverse lookup: name → class id.
+    pub fn class_for_name(&self, name: &str) -> Option<u32> {
+        self.entries.iter().find(|(_, e)| e.name == name).map(|(&c, _)| c)
+    }
+
+    /// Next unoccupied class id (max + 1, or 0 if empty).
+    ///
+    /// Note: wraps on `u32::MAX` — caller must guard if registry is near saturation.
+    pub fn next_available(&self) -> u32 {
+        self.entries.keys().max().map(|m| m.wrapping_add(1)).unwrap_or(0)
+    }
+
+    pub fn remove(&mut self, class: u32) -> Option<ClassEntry> {
+        self.entries.remove(&class)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (u32, &ClassEntry)> {
+        self.entries.iter().map(|(&c, e)| (c, e))
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default)]
+pub struct ModalityDescriptor {
+    pub name: String,
+    pub description: Option<String>,
+    pub domain: Option<String>,
+    pub input_dim: Option<usize>,
+}
+
+/// Human-readable ontology for a `ModalNetwork`.
+///
+/// Index-aligned with the network's modality registration order.
+/// Purely advisory — no algorithm path reads this.
+/// Serialized independently from the network (no serde on `ModalNetwork`).
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default)]
+pub struct NetworkOntology {
+    pub modalities: Vec<ModalityDescriptor>,
+    pub classes: ClassRegistry,
+}
+
+impl NetworkOntology {
+    /// Push a descriptor and return its index (mirrors `ModalNetwork::add_modality`).
+    pub fn add_modality(&mut self, desc: ModalityDescriptor) -> usize {
+        let idx = self.modalities.len();
+        self.modalities.push(desc);
+        idx
+    }
+
+    pub fn set_modality(&mut self, idx: usize, desc: ModalityDescriptor) {
+        if idx >= self.modalities.len() {
+            self.modalities.resize_with(idx + 1, ModalityDescriptor::default);
+        }
+        self.modalities[idx] = desc;
+    }
+
+    pub fn modality(&self, idx: usize) -> Option<&ModalityDescriptor> {
+        self.modalities.get(idx)
+    }
+
+    pub fn modality_count(&self) -> usize {
+        self.modalities.len()
+    }
+
+    /// Iterate `(idx, descriptor)` pairs — useful for serializing to a store table.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &ModalityDescriptor)> {
+        self.modalities.iter().enumerate()
+    }
+
+    /// Reverse lookup: modality name → `(idx, descriptor)`.
+    pub fn modality_by_name(&self, name: &str) -> Option<(usize, &ModalityDescriptor)> {
+        self.modalities.iter().enumerate().find(|(_, d)| d.name == name)
+    }
+
+    pub fn describe_class(&self, class: u32) -> String {
+        self.classes.get_or_name(class)
+    }
+
+    /// Human-readable label for an activation: `"audio/bark"`, `"audio/unlabelled"`,
+    /// `"unknown_2/bark"`.
+    ///
+    /// Never panics — out-of-range `modal_idx` produces `"unknown_{modal_idx}/..."`.
+    pub fn describe_activation(&self, modal_idx: usize, kernel_class: Option<u32>) -> String {
+        let modal_name = self
+            .modalities
+            .get(modal_idx)
+            .map(|d| d.name.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let modal_name = if modal_name.is_empty() {
+            format!("unknown_{modal_idx}")
+        } else {
+            modal_name
+        };
+        let class_name = match kernel_class {
+            Some(c) => self.classes.get_or_name(c),
+            None => "unlabelled".to_owned(),
+        };
+        format!("{modal_name}/{class_name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_register_get_roundtrip() {
+        let mut r = ClassRegistry::default();
+        r.register(1, ClassEntry { name: "facts".into(), description: None, created_tick: 0 });
+        assert_eq!(r.get(1).unwrap().name, "facts");
+        assert!(r.contains(1));
+        assert!(!r.contains(2));
+    }
+
+    #[test]
+    fn registry_get_or_name_fallback() {
+        let r = ClassRegistry::default();
+        assert_eq!(r.get_or_name(99), "class_99");
+    }
+
+    #[test]
+    fn registry_class_for_name() {
+        let mut r = ClassRegistry::default();
+        r.register(3, ClassEntry { name: "tasks".into(), description: None, created_tick: 0 });
+        assert_eq!(r.class_for_name("tasks"), Some(3));
+        assert_eq!(r.class_for_name("missing"), None);
+    }
+
+    #[test]
+    fn registry_next_available_empty() {
+        assert_eq!(ClassRegistry::default().next_available(), 0);
+    }
+
+    #[test]
+    fn registry_next_available_nonempty() {
+        let mut r = ClassRegistry::default();
+        r.register(5, ClassEntry { name: "x".into(), description: None, created_tick: 0 });
+        assert_eq!(r.next_available(), 6);
+    }
+
+    #[test]
+    fn ontology_add_and_iter() {
+        let mut o = NetworkOntology::default();
+        let idx = o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        assert_eq!(idx, 0);
+        assert_eq!(o.modality_count(), 1);
+        let pairs: Vec<_> = o.iter().collect();
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].1.name, "audio");
+    }
+
+    #[test]
+    fn ontology_modality_by_name() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
+        let (idx, _) = o.modality_by_name("semantic").unwrap();
+        assert_eq!(idx, 1);
+        assert!(o.modality_by_name("vision").is_none());
+    }
+
+    #[test]
+    fn ontology_describe_activation_named() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.classes.register(3, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        assert_eq!(o.describe_activation(0, Some(3)), "audio/bark");
+    }
+
+    #[test]
+    fn ontology_describe_activation_unlabelled() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        assert_eq!(o.describe_activation(0, None), "audio/unlabelled");
+    }
+
+    #[test]
+    fn ontology_describe_activation_unknown_modal() {
+        let o = NetworkOntology::default();
+        assert_eq!(o.describe_activation(5, Some(1)), "unknown_5/class_1");
+    }
+
+    #[test]
+    fn ontology_set_modality_extends_vec() {
+        let mut o = NetworkOntology::default();
+        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        assert_eq!(o.modality_count(), 3);
+        assert_eq!(o.modality(2).unwrap().name, "vision");
+        assert_eq!(o.modality(0).unwrap().name, ""); // default-filled gaps
+    }
+}

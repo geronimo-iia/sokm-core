@@ -22,6 +22,8 @@
 
 pub(crate) mod config;
 pub mod modality;
+pub(crate) mod registry;
+pub use registry::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
 pub(crate) mod ops;
 pub(crate) mod sparse;
 pub(crate) mod store;
