@@ -43,3 +43,4 @@ pub use cross::{
 pub use graph::{DefaultGestaltGraph, GestaltKernelGraph, GestaltTickReport};
 pub use modality::ConfiguredGestaltModality;
 pub use network::{ModalNetwork, ModalNetworkBuilder, NetworkTickReport};
+pub use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};

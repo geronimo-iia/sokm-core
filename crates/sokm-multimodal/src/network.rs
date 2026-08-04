@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sokm::{ModalInput, Modality, ModalityReport};
+use sokm::{ModalInput, Modality, ModalityDescriptor, ModalityReport, NetworkOntology};
 
 use crate::config::CrossSokmConfig;
 use crate::cross::{CrossEdgeStore, CrossStore, cross_propagate_soft, cross_strengthen_deltas};
@@ -14,6 +14,8 @@ pub struct NetworkTickReport {
     pub cross_strengthened: usize,
     /// Total cross-modal edges pruned this tick, summed over all edges.
     pub cross_pruned: usize,
+    /// All label inheritance events this tick: `(modal_idx, kernel_idx, class)`.
+    pub newly_labelled: Vec<(usize, usize, u32)>,
 }
 
 /// N-modality cross-modal associative network.
@@ -108,6 +110,14 @@ impl ModalNetwork {
             .map(|(m, (x, input))| m.tick(x, input))
             .collect();
 
+        let newly_labelled: Vec<(usize, usize, u32)> = reports
+            .iter()
+            .enumerate()
+            .flat_map(|(modal_idx, r)| {
+                r.newly_labelled.iter().map(move |&(kernel_idx, class)| (modal_idx, kernel_idx, class))
+            })
+            .collect();
+
         // Phase 2: strengthen, decay, prune all cross edges.
         let decay_factor = (-self.cross_cfg.xi).exp();
         let mut total_strengthened = 0usize;
@@ -136,6 +146,7 @@ impl ModalNetwork {
             modalities: reports,
             cross_strengthened: total_strengthened,
             cross_pruned: total_pruned,
+            newly_labelled,
         }
     }
 
@@ -204,15 +215,31 @@ impl ModalNetwork {
 /// Builder for reconstructing a `ModalNetwork` from independently serialised components.
 pub struct ModalNetworkBuilder {
     network: ModalNetwork,
+    ontology: NetworkOntology,
 }
 
 impl ModalNetworkBuilder {
     pub fn new(cross_cfg: CrossSokmConfig) -> Self {
-        Self { network: ModalNetwork::new(cross_cfg) }
+        Self {
+            network: ModalNetwork::new(cross_cfg),
+            ontology: NetworkOntology::default(),
+        }
     }
 
     pub fn add_modality(mut self, modality: Box<dyn Modality>) -> Self {
         self.network.add_modality(modality);
+        self
+    }
+
+    /// Attach a descriptor for the most recently added modality.
+    /// Must be called after `add_modality`.
+    pub fn with_descriptor(mut self, desc: ModalityDescriptor) -> Self {
+        assert!(
+            self.network.modality_count() > 0,
+            "with_descriptor must be called after add_modality"
+        );
+        let idx = self.network.modality_count() - 1;
+        self.ontology.set_modality(idx, desc);
         self
     }
 
@@ -229,6 +256,11 @@ impl ModalNetworkBuilder {
 
     pub fn build(self) -> ModalNetwork {
         self.network
+    }
+
+    /// Build and return both the network and its ontology.
+    pub fn build_with_ontology(self) -> (ModalNetwork, NetworkOntology) {
+        (self.network, self.ontology)
     }
 }
 
@@ -505,5 +537,37 @@ mod tests {
             .add_modality(Box::new(make_modality()))
             .restore_cross(0, 99, CrossEdgeStore::new()) // 99 out of bounds
             .build();
+    }
+
+    #[test]
+    fn network_tick_report_newly_labelled_empty_by_default() {
+        // label_inherit_threshold defaults to u32::MAX (disabled) — no inheritance fires
+        let mut net = ModalNetwork::new(CrossSokmConfig::default());
+        net.add_modality(Box::new(make_modality()));
+        net.add_modality(Box::new(make_modality()));
+        net.connect(0, 1);
+        let report = net.tick(
+            &[&[1.0, 0.0], &[0.0, 1.0]],
+            &[
+                ModalInput { class: Some(1), event_time: 0 },
+                ModalInput { class: Some(1), event_time: 0 },
+            ],
+        );
+        assert!(report.newly_labelled.is_empty());
+    }
+
+    #[test]
+    fn builder_with_descriptor_and_build_with_ontology() {
+        use sokm::ModalityDescriptor;
+        let (net, ontology) = ModalNetworkBuilder::new(CrossSokmConfig::default())
+            .add_modality(Box::new(make_modality()))
+            .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() })
+            .add_modality(Box::new(make_modality()))
+            .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
+            .build_with_ontology();
+        assert_eq!(net.modality_count(), 2);
+        assert_eq!(ontology.modality(0).unwrap().name, "audio");
+        assert_eq!(ontology.modality(1).unwrap().name, "semantic");
+        assert_eq!(ontology.describe_activation(0, None), "audio/unlabelled");
     }
 }
