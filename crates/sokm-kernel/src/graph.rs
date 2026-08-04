@@ -18,8 +18,8 @@ pub struct KernelTickReport {
     pub sokm: SokmReport,
     /// Kernels newly marked extinct this tick. [Hoya pp. 80–99, Rule 3]
     pub newly_extinct: usize,
-    /// Unlabelled kernels that inherited a class label this tick. [Hoya §4.3]
-    pub newly_labelled: usize,
+    /// Unlabelled kernels that inherited a class label this tick: `(kernel_idx, class)`. [Hoya §4.3]
+    pub newly_labelled: Vec<(usize, u32)>,
     /// Gaussian scores for all kernels this tick. Vec moved out of tick on every call;
     /// ignore if unused — no allocation cost if caller drops immediately.
     ///
@@ -374,7 +374,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // Step 10: label inheritance [Hoya §4.3]
         // Co-activation = direct (scores[i] > 0) OR propagated (prop_scratch[i] > 0).
         // Must run before prop_scratch zero-pass — propagated scores still live here.
-        let mut newly_labelled = 0usize;
+        let mut newly_labelled: Vec<(usize, u32)> = Vec::new();
         if kernel_cfg.label_inherit_threshold != u32::MAX {
             let n = self.kernels.len();
             let excited: Vec<usize> = (0..n)
@@ -402,7 +402,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
                         if *count >= kernel_cfg.label_inherit_threshold {
                             self.kernels.set_class(i, label);
                             self.coactivation_counts.remove(&(i, j));
-                            newly_labelled += 1;
+                            newly_labelled.push((i, label));
                             break;
                         }
                     }
@@ -1407,7 +1407,7 @@ mod tests {
         // Co-activate threshold=2 times — using cfg with low theta_k so both fire
         let r1 = g.tick(&[0.05], Some(1), 3, &sokm_cfg(), &cfg, DecayMode::Apply);
         let r2 = g.tick(&[0.05], Some(1), 4, &sokm_cfg(), &cfg, DecayMode::Apply);
-        let total_labelled = r1.newly_labelled + r2.newly_labelled;
+        let total_labelled = r1.newly_labelled.len() + r2.newly_labelled.len();
         assert_eq!(total_labelled, 1, "inheritance must fire exactly once");
         assert_eq!(g.kernels().class_opt(1), Some(1));
     }
@@ -1457,8 +1457,13 @@ mod tests {
         let mut labelled = false;
         for t in 3..=5 {
             let r = g.tick(&[0.05], Some(1), t, &sokm_cfg(), &cfg, DecayMode::Apply);
-            if r.newly_labelled > 0 {
+            if !r.newly_labelled.is_empty() {
+                for &(kernel_idx, inherited_class) in &r.newly_labelled {
+                    assert_eq!(inherited_class, 1u32);
+                    let _ = kernel_idx; // index is implementation-defined
+                }
                 labelled = true;
+                break;
             }
         }
         assert!(labelled, "inheritance must fire by threshold ticks");
