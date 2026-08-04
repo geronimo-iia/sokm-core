@@ -46,6 +46,13 @@ impl ClassRegistry {
         self.entries.keys().max().map(|m| m.wrapping_add(1)).unwrap_or(0)
     }
 
+    /// Remove a class entry by id. Returns the previous [`ClassEntry`] if present.
+    ///
+    /// **Advisory contract:** removing an entry does not invalidate kernels that hold
+    /// the same class id. Kernels may outlive registry entries — a kernel with class `5`
+    /// after `remove(5)` is valid and will appear as `"class_5"` in
+    /// [`get_or_name`][Self::get_or_name] output. This is intentional: the registry is
+    /// a name layer only; the algorithm does not read it.
     pub fn remove(&mut self, class: u32) -> Option<ClassEntry> {
         self.entries.remove(&class)
     }
@@ -92,6 +99,15 @@ impl NetworkOntology {
         idx
     }
 
+    /// Set the descriptor at `idx`.
+    ///
+    /// If `idx >= self.modality_count()`, the `modalities` vec is extended to length
+    /// `idx + 1`, with intermediate slots filled by [`ModalityDescriptor::default`].
+    /// This allows setting descriptors out of order — e.g. to populate ontology
+    /// entries before all modalities have been added to the network.
+    ///
+    /// To avoid gaps, prefer [`add_modality`][Self::add_modality] when building
+    /// sequentially alongside `ModalNetworkBuilder`.
     pub fn set_modality(&mut self, idx: usize, desc: ModalityDescriptor) {
         if idx >= self.modalities.len() {
             self.modalities.resize_with(idx + 1, ModalityDescriptor::default);
@@ -125,6 +141,16 @@ impl NetworkOntology {
     /// `"unknown_2/bark"`.
     ///
     /// Never panics — out-of-range `modal_idx` produces `"unknown_{modal_idx}/..."`.
+    /// A descriptor with an empty `name` field is treated identically to a missing
+    /// descriptor: both produce `"unknown_{modal_idx}/..."`.
+    ///
+    /// | `modal_idx` | `kernel_class` | descriptor name | output |
+    /// |---|---|---|---|
+    /// | valid | `Some(c)` | registered | `"{name}/{class_name}"` |
+    /// | valid | `Some(c)` | unregistered class | `"{name}/class_{c}"` |
+    /// | valid | `None` | any | `"{name}/unlabelled"` |
+    /// | valid | any | `""` (empty) | `"unknown_{idx}/..."` |
+    /// | out of range | any | — | `"unknown_{idx}/..."` |
     pub fn describe_activation(&self, modal_idx: usize, kernel_class: Option<u32>) -> String {
         let modal_name = self
             .modalities
@@ -233,5 +259,37 @@ mod tests {
         assert_eq!(o.modality_count(), 3);
         assert_eq!(o.modality(2).unwrap().name, "vision");
         assert_eq!(o.modality(0).unwrap().name, ""); // default-filled gaps
+    }
+
+    #[test]
+    fn registry_remove_does_not_affect_class_id_semantics() {
+        let mut r = ClassRegistry::default();
+        r.register(5, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        assert!(r.contains(5));
+        let removed = r.remove(5);
+        assert_eq!(removed.unwrap().name, "bark");
+        assert!(!r.contains(5));
+        // After removal, get_or_name falls back to "class_5" — the id is still valid
+        assert_eq!(r.get_or_name(5), "class_5");
+    }
+
+    #[test]
+    fn set_modality_fills_gaps_with_default() {
+        let mut o = NetworkOntology::default();
+        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        assert_eq!(o.modality_count(), 3);
+        // slots 0 and 1 are default (empty name)
+        assert_eq!(o.modality(0).unwrap().name, "");
+        assert_eq!(o.modality(1).unwrap().name, "");
+        assert_eq!(o.modality(2).unwrap().name, "vision");
+    }
+
+    #[test]
+    fn ontology_describe_activation_empty_name_treated_as_unknown() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "".into(), ..Default::default() });
+        // empty name → falls through to unknown_{idx}
+        assert_eq!(o.describe_activation(0, None), "unknown_0/unlabelled");
+        assert_eq!(o.describe_activation(0, Some(1)), "unknown_0/class_1");
     }
 }

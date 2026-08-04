@@ -374,6 +374,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // Step 10: label inheritance [Hoya §4.3]
         // Co-activation = direct (scores[i] > 0) OR propagated (prop_scratch[i] > 0).
         // Must run before prop_scratch zero-pass — propagated scores still live here.
+        // Runs regardless of DecayMode — DecayMode::Skip suppresses Hebbian edge updates
+        // but does not suppress inheritance. Callers using DecayMode::Skip for bulk import
+        // should expect newly_labelled to fire if unlabelled and labelled kernels co-activate.
         let mut newly_labelled: Vec<(usize, u32)> = Vec::new();
         if kernel_cfg.label_inherit_threshold != u32::MAX {
             let n = self.kernels.len();
@@ -1683,6 +1686,25 @@ mod tests {
             DecayMode::Apply,
         );
         assert!(!report.grew);
+    }
+
+    #[test]
+    fn newly_labelled_fires_with_decay_mode_skip() {
+        let kcfg = KernelConfig { label_inherit_threshold: 2, ..KernelConfig::default() };
+        let scfg = sokm_cfg();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &kcfg);
+        // Seed: unlabelled at [0.0], labelled at [2.0]
+        g.tick(&[0.0], None, 0, &scfg, &kcfg, DecayMode::Apply);
+        g.tick(&[2.0], Some(1), 1, &scfg, &kcfg, DecayMode::Apply);
+        // Mix point [1.0] co-activates both kernels with DecayMode::Skip
+        let mut fired = false;
+        for t in 2u64..=15 {
+            let r = g.tick(&[1.0], Some(1), t, &scfg, &kcfg, DecayMode::Skip);
+            if !r.newly_labelled.is_empty() {
+                fired = true;
+            }
+        }
+        assert!(fired, "label inheritance must fire even with DecayMode::Skip");
     }
 
     #[test]

@@ -14,6 +14,18 @@ pub struct ModalInput {
 /// Does not carry a dense score vector — cross-strengthen uses `activated` (sparse),
 /// and recall calls `score()` directly (pure, no tick). At 10k kernels a dense
 /// `Vec<f64>` per tick with no consumer is pure waste.
+///
+/// This struct is `#[non_exhaustive]` — external crates must construct it via
+/// [`ModalityReport::new`] rather than struct literal syntax. This allows adding fields
+/// in future minor versions without a breaking change.
+///
+/// # Example
+///
+/// ```rust
+/// use sokm::ModalityReport;
+/// let r = ModalityReport::new(vec![], false, 0, vec![], 0);
+/// assert!(r.newly_labelled.is_empty());
+/// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ModalityReport {

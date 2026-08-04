@@ -7,7 +7,28 @@ use sokm::{DecayMode, EdgeStore, HashEdgeStore, Reindex};
 use sokm_kernel::growth::compute_scores;
 use sokm_kernel::{DefaultKernelStore, KernelGraph, KernelStore, KernelTickReport};
 
-/// Per-tick summary of a `GestaltKernelGraph::tick` invocation.
+/// Per-tick summary of a [`GestaltKernelGraph::tick`] invocation.
+///
+/// Both `modal1` and `modal2` are [`KernelTickReport`]s. From v0.4.0 each carries
+/// `newly_labelled: Vec<(usize, u32)>` — `(kernel_idx, class)` pairs for kernels that
+/// inherited a class label this tick.
+///
+/// Kernel indices in `modal1.newly_labelled` are scoped to modal1 (`0..modal1_kernel_count`).
+/// Kernel indices in `modal2.newly_labelled` are scoped to modal2 (`0..modal2_kernel_count`).
+/// They are **not** offset relative to each other — unlike `ConfiguredGestaltModality`
+/// which concatenates both into a single `ModalityReport::newly_labelled` with modal2 indices
+/// offset by `modal1_kernel_count`.
+///
+/// To collect all newly-labelled events from both modalities:
+///
+/// ```rust,ignore
+/// for (kernel_idx, class) in &report.modal1.newly_labelled {
+///     println!("modal1 kernel {kernel_idx} → class {class}");
+/// }
+/// for (kernel_idx, class) in &report.modal2.newly_labelled {
+///     println!("modal2 kernel {kernel_idx} → class {class}");
+/// }
+/// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -653,6 +674,39 @@ mod tests {
         let r2 = g.recall_from(&[0.0, 1.0], 1, &cfg);
         assert!(r1.is_empty());
         assert!(r2.is_empty());
+    }
+
+    #[test]
+    fn gestalt_tick_report_newly_labelled_scoped_per_modality() {
+        let cfg = GestaltConfig {
+            kernel: KernelConfig { label_inherit_threshold: 2, ..KernelConfig::default() },
+            ..GestaltConfig::default()
+        };
+        let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
+            HashEdgeStore::new(),
+            HashEdgeStore::new(),
+            2,
+            2,
+            &cfg,
+        );
+        // Seed: unlabelled at [0,0,0,0] (both modalities), labelled at [2,0,2,0]
+        g.tick(&[0.0, 0.0, 0.0, 0.0], None, 0, &cfg, DecayMode::Apply);
+        g.tick(&[2.0, 0.0, 2.0, 0.0], Some(1), 1, &cfg, DecayMode::Apply);
+
+        // Mix point [1,0,1,0] co-activates both kernels in each modality
+        let mut m1_fired = false;
+        let mut m2_fired = false;
+        for t in 2u64..=10 {
+            let r = g.tick(&[1.0, 0.0, 1.0, 0.0], Some(1), t, &cfg, DecayMode::Apply);
+            if !r.modal1.newly_labelled.is_empty() {
+                m1_fired = true;
+            }
+            if !r.modal2.newly_labelled.is_empty() {
+                m2_fired = true;
+            }
+        }
+        assert!(m1_fired, "modal1 should have a newly_labelled event");
+        assert!(m2_fired, "modal2 should have a newly_labelled event");
     }
 
     #[test]

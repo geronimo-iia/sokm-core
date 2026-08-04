@@ -231,8 +231,26 @@ impl ModalNetworkBuilder {
         self
     }
 
-    /// Attach a descriptor for the most recently added modality.
-    /// Must be called after `add_modality`.
+    /// Attach a [`ModalityDescriptor`] to the most recently added modality.
+    ///
+    /// **Must be called after [`add_modality`][Self::add_modality]** — specifically,
+    /// `add_modality` must have been called at least once before `with_descriptor`.
+    /// The descriptor is attached to the modality at index `modality_count() - 1`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called before any `add_modality` (i.e. when `modality_count() == 0`).
+    ///
+    /// # Example
+    ///
+    /// ```rust,ignore
+    /// builder
+    ///     .add_modality(Box::new(audio_mod))
+    ///     .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() })
+    ///     .add_modality(Box::new(semantic_mod))
+    ///     .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
+    ///     .build_with_ontology()
+    /// ```
     pub fn with_descriptor(mut self, desc: ModalityDescriptor) -> Self {
         assert!(
             self.network.modality_count() > 0,
@@ -554,6 +572,14 @@ mod tests {
             ],
         );
         assert!(report.newly_labelled.is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "with_descriptor must be called after add_modality")]
+    fn builder_with_descriptor_before_add_modality_panics() {
+        use sokm::ModalityDescriptor;
+        ModalNetworkBuilder::new(make_cross_cfg())
+            .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() });
     }
 
     #[test]
