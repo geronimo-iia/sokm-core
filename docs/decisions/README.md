@@ -21,6 +21,7 @@ scope for this repo.
 | [newly-labelled-event-surface](0.4.0/newly-labelled-event-surface.md) | `KernelTickReport::newly_labelled` changed from `usize` to `Vec<(usize, u32)>`; propagated through `ModalityReport` and `NetworkTickReport` |
 | [kernel-tick-params](0.4.0/kernel-tick-params.md) | `KernelTickParams` groups the 4 constant-per-loop params; `class` stays a direct arg — different lifecycle |
 | [redundant-compute-scores](0.4.0/redundant-compute-scores.md) | Drop two O(N·D) `compute_scores` calls in `GestaltKernelGraph::tick`; use `r1.scores`/`r2.scores` with grown-kernel guard |
+| [gestalt-field-encapsulation](0.4.0/gestalt-field-encapsulation.md) | `modal1`/`modal2`/`cross` made `pub(crate)`; read-only accessors added; `compact_with_map` eliminates duplicated compact sequence |
 
 ## v0.3.0 — 2026-07-30
 
