@@ -6,6 +6,7 @@ use crate::config::CrossSokmConfig;
 use crate::cross::{CrossEdgeStore, CrossStore, cross_propagate_soft, cross_strengthen_deltas};
 
 /// Per-tick summary for the full network.
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct NetworkTickReport {
     /// One report per modality, in registration order.
@@ -177,7 +178,7 @@ impl ModalNetwork {
             None => return Vec::new(),
         };
         let mut result = cross_propagate_soft(cross, &src_scores, self.cross_cfg.gamma);
-        result.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        result.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
         result
     }
 
@@ -207,7 +208,7 @@ impl ModalNetwork {
             current = cross_propagate_soft(cross, &current, self.cross_cfg.gamma);
         }
 
-        current.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        current.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
         current
     }
 }
