@@ -21,13 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NetworkTickReport` — per-tick summary: one `ModalityReport` per modality, `cross_strengthened`, `cross_pruned`
 - Example `modal_network.rs` — three-modality star topology: training, direct recall, two-hop recall, compact
 
+### Fixed
+- `top_n`, `recall_from`, `recall`, `recall_path`: `partial_cmp` → `f64::total_cmp` — deterministic sort, correct NaN handling
+- `EmotionalGraphConfig::validate()` now delegates to `SokmConfig::validate()` and `KernelConfig::validate()`
+- `KernelGraph::tick`: `activated_kernel` fallback to 0 guarded by `debug_assert!`
+
 ### Changed
+- `NetworkTickReport` now derives `Clone`
+- `EmotionConfigError` is now `#[non_exhaustive]`; added `Sokm` and `Kernel` variants
+- `sokm-kernel/src/lib.rs`: removed "for direct ECS use" wording from re-export comments
 - `GestaltKernelGraph` now owns `dim1: usize` and `dim2: usize` — passed at construction, not per-tick — breaking change
 - `GestaltConfig` no longer contains `dim1`/`dim2`; derives `Default`
 - `CrossConfigError::InvalidDim1` and `InvalidDim2` variants removed
 - `impl Modality for GestaltKernelGraph` removed — replaced by `ConfiguredGestaltModality`; `score()` and `kernel_class()` promoted to struct methods
 - `ModalInput.tick` renamed to `ModalInput.event_time` — signals temporal coordinate, not internal counter — breaking change
 - `ModalityReport` gains `event_time: u64` echoed from input — self-contained record for the composition layer
+
+### Documentation
+- `docs/algorithm.md`: Eq 4.7 intra-modal strengthen marked `[EXTENSION]`; cross-modal fixed-delta asymmetry documented
+- `docs/invariants.md`: Invariant #12 — birth-tick emotion lag (already present)
 
 
 ## [0.3.0] - 2026-07-30

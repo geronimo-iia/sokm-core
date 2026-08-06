@@ -324,12 +324,16 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         let activated_kernel = if grew {
             self.kernels.len() - 1
         } else {
-            scores
+            let best = scores
                 .iter()
                 .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0)
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map(|(i, _)| i);
+            debug_assert!(
+                best.is_some(),
+                "tick called with no kernels — activated_kernel defaults to 0"
+            );
+            best.unwrap_or(0)
         };
         self.kernels.incr_excitation(activated_kernel);
         // Record activation tick for Rule 3 extinction check. [Hoya pp. 80–99]

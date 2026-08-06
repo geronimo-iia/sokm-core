@@ -185,7 +185,7 @@ pub fn top_n<K: Copy>(activated: &[(K, f64)], n: usize) -> Vec<(K, f64)> {
         "top_n: non-finite score in input"
     );
     let mut sorted = activated.to_vec();
-    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
     sorted.truncate(n);
     sorted
 }

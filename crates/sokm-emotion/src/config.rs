@@ -31,6 +31,7 @@ impl Default for EmotionConfig {
 }
 
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum EmotionConfigError {
     #[error("lambda_e must be in [0, 1], got {0}")]
     InvalidLambdaE(f64),
@@ -38,6 +39,10 @@ pub enum EmotionConfigError {
     InvalidThetaE(f64),
     #[error("alpha must be >= 0, got {0}")]
     InvalidAlpha(f64),
+    #[error("sokm sub-config invalid: {0}")]
+    Sokm(#[from] sokm::SokmConfigError),
+    #[error("kernel sub-config invalid: {0}")]
+    Kernel(#[from] sokm_kernel::KernelConfigError),
 }
 
 impl EmotionConfig {
@@ -57,7 +62,7 @@ impl EmotionConfig {
 
 /// Bundled config for EmotionalKernelGraph::tick.
 /// Combines the three configs previously passed as separate arguments.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EmotionalGraphConfig {
     pub sokm: sokm::SokmConfig,
@@ -67,7 +72,10 @@ pub struct EmotionalGraphConfig {
 
 impl EmotionalGraphConfig {
     pub fn validate(&self) -> Result<(), EmotionConfigError> {
-        self.emotion.validate()
+        self.sokm.validate()?;
+        self.kernel.validate()?;
+        self.emotion.validate()?;
+        Ok(())
     }
 }
 
@@ -184,5 +192,28 @@ mod tests {
             c.validate(),
             Err(EmotionConfigError::InvalidAlpha(_))
         ));
+    }
+
+    #[test]
+    fn emotional_graph_config_validate_ok_by_default() {
+        assert!(EmotionalGraphConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn emotional_graph_config_validate_delegates_to_sokm() {
+        let cfg = EmotionalGraphConfig {
+            sokm: sokm::SokmConfig { xi: -1.0, ..sokm::SokmConfig::default() },
+            ..EmotionalGraphConfig::default()
+        };
+        assert!(matches!(cfg.validate(), Err(EmotionConfigError::Sokm(_))));
+    }
+
+    #[test]
+    fn emotional_graph_config_validate_delegates_to_kernel() {
+        let cfg = EmotionalGraphConfig {
+            kernel: sokm_kernel::KernelConfig { sigma_0: -1.0, ..sokm_kernel::KernelConfig::default() },
+            ..EmotionalGraphConfig::default()
+        };
+        assert!(matches!(cfg.validate(), Err(EmotionConfigError::Kernel(_))));
     }
 }
