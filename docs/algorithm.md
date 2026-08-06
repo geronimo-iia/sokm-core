@@ -49,7 +49,11 @@ Exponential decay, not linear. `ξ = xi` in `SokmConfig`.
 
 Co-activated same-class kernel pairs strengthen their link:
 - New edge: `w = w_init`
-- Existing: `w += δ · score_a · score_b`, clamped to `w_max`
+- Existing: `w += δ · score_a · score_b`, clamped to `w_max` [EXTENSION]
+
+[EXTENSION]: Hoya Eq 4.7 specifies a fixed increment `w += δ`. The implementation
+weights by the product of the two activation scores — weakly-activated pairs
+strengthen more slowly than fully-activated pairs. Intentional extension beyond Hoya.
 
 `sokm` is class-agnostic — caller (`KernelGraph::tick`) pre-filters to same-class pairs before calling `sokm::tick`.
 
@@ -224,6 +228,12 @@ Two implementations in `sokm-multimodal`:
 **Cross-modal Hebbian strengthen**: δ added to w_ij when modal1[i] and modal2[j]
 co-activate (same class label). First co-activation creates edge at w_init.
 [Hoya Eq. 4.7 applied cross-modally] [INFERRED]
+
+**Asymmetry with intra-modal:** Cross-modal uses fixed δ (no score-product weighting).
+Intra-modal uses `δ · score_a · score_b` [EXTENSION]. Rationale: cross-modal edges
+bind concepts across modalities — the co-occurrence event is the binding signal.
+Activation strength is already encoded in each modality's intra-modal graph;
+score-product weighting would double-penalize weak cross-modal activations. Intentional.
 
 **Cross-modal decay**: all edge weights multiplied by `exp(-ξ)` each tick.
 [Hoya Eq. 4.1 applied cross-modally] [INFERRED]
