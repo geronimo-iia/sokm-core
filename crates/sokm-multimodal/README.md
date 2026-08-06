@@ -341,7 +341,11 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `GestaltTickReport` | `modal1: KernelTickReport`, `modal2: KernelTickReport`, `cross_strengthened: usize`, `cross_pruned: usize` |
 | `GestaltKernelGraph::recall_from_modal1(x1, &cfg)` | Score all modal2 kernels from a modal1 cue via cross edges |
 | `GestaltKernelGraph::recall_from_modal2(x2, &cfg)` | Score all modal1 kernels from a modal2 cue via O(1) reverse index |
-| `GestaltKernelGraph::compact()` | Prune extinct kernels in both modalities; reindex cross edges. Returns `(pruned1, pruned2)` |
+| `GestaltKernelGraph::compact()` | Prune extinct kernels in both modalities; reindex cross edges atomically. Returns `(pruned1, pruned2)` |
+| `GestaltKernelGraph::compact_with_map()` | Like `compact()` but returns `(map1, map2)` — index remappings for both modalities |
+| `GestaltKernelGraph::modal1()` | Read-only access to the modal1 `KernelGraph` |
+| `GestaltKernelGraph::modal2()` | Read-only access to the modal2 `KernelGraph` |
+| `GestaltKernelGraph::cross_edges()` | Read-only access to the `CrossEdgeStore` |
 | `GestaltKernelGraph::cross_edge_count()` | Current number of active cross-modal edges |
 
 ### Shared
@@ -369,6 +373,9 @@ assumption is symmetric learning dynamics. `ModalNetwork` has no such constraint
 cross-modal binding where any two labelled kernels from opposite modalities can co-activate.
 
 **`compact()` must reindex cross edges:** call `compact()` after training phases to reclaim memory.
+In `GestaltKernelGraph`, `compact()` delegates to `compact_with_map()`, which runs both sub-compacts
+then `cross.reindex()` atomically — partial compact is not possible. Use `compact_with_map()` directly
+when you need the index remapping maps (e.g. to remap external indices).
 In `ModalNetwork`, `compact(idx)` reindexes all cross edges where `src==idx` or `dst==idx`.
 Cross edges referencing extinct kernel indices are dropped automatically.
 
