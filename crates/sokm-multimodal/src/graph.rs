@@ -5,7 +5,7 @@ use crate::cross::{
 };
 use sokm::{DecayMode, EdgeStore, HashEdgeStore, Reindex};
 use sokm_kernel::growth::compute_scores;
-use sokm_kernel::{DefaultKernelStore, KernelGraph, KernelStore, KernelTickReport};
+use sokm_kernel::{DefaultKernelStore, KernelGraph, KernelStore, KernelTickParams, KernelTickReport};
 
 /// Per-tick summary of a [`GestaltKernelGraph::tick`] invocation.
 ///
@@ -112,7 +112,7 @@ where
     /// `x` is a single input vector of length `self.dim1 + self.dim2`.
     /// It is split at `self.dim1` internally: `x[..self.dim1]` → modal1, `x[self.dim1..]` → modal2.
     ///
-    /// Tick sequence: modal1.tick → modal2.tick → compute_scores → cross strengthen
+    /// Tick sequence: modal1.tick → modal2.tick → cross strengthen
     /// (apply_increments → touch → scale_all). Newly born edges are decayed on birth tick.
     /// The shared `class` constraint applies the same label to both modalities.
     pub fn tick(
@@ -132,29 +132,36 @@ where
             self.dim1 + self.dim2
         );
         let (x1, x2) = x.split_at(self.dim1);
-        let r1 = self
-            .modal1
-            .tick(x1, class, current_tick, &cfg.sokm, &cfg.kernel, decay);
-        let r2 = self
-            .modal2
-            .tick(x2, class, current_tick, &cfg.sokm, &cfg.kernel, decay);
+        let params = KernelTickParams {
+            current_tick,
+            sokm_cfg: &cfg.sokm,
+            kernel_cfg: &cfg.kernel,
+            decay,
+        };
+        let r1 = self.modal1.tick(x1, class, &params);
+        let r2 = self.modal2.tick(x2, class, &params);
 
-        let scores1 = compute_scores(self.modal1.kernels(), x1);
-        let scores2 = compute_scores(self.modal2.kernels(), x2);
-
-        let activated1: Vec<(usize, Option<u32>)> = scores1
+        let mut activated1: Vec<(usize, Option<u32>)> = r1.scores
             .iter()
             .enumerate()
             .filter(|&(_, &s)| s > 0.0)
             .map(|(i, _)| (i, self.modal1.kernels().class_opt(i)))
             .collect();
+        if r1.grew {
+            let k = self.modal1.kernel_count() - 1;
+            activated1.push((k, self.modal1.kernels().class_opt(k)));
+        }
 
-        let activated2: Vec<(usize, Option<u32>)> = scores2
+        let mut activated2: Vec<(usize, Option<u32>)> = r2.scores
             .iter()
             .enumerate()
             .filter(|&(_, &s)| s > 0.0)
             .map(|(i, _)| (i, self.modal2.kernels().class_opt(i)))
             .collect();
+        if r2.grew {
+            let k = self.modal2.kernel_count() - 1;
+            activated2.push((k, self.modal2.kernels().class_opt(k)));
+        }
 
         let deltas = cross_strengthen_deltas(&activated1, &activated2, &cfg.cross);
         let cross_strengthened = deltas.len();

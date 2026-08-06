@@ -19,6 +19,8 @@ scope for this repo.
 | [modal-network](0.4.0/modal-network.md) | `ModalNetwork` in `sokm-multimodal` — N-modality directed topology, two-phase tick, `ModalNetworkBuilder` for reconstruction; no serde on the network itself |
 | [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer; all types zero-dep on `sokm-multimodal`; `ModalityReport` gains `#[non_exhaustive]` + constructor |
 | [newly-labelled-event-surface](0.4.0/newly-labelled-event-surface.md) | `KernelTickReport::newly_labelled` changed from `usize` to `Vec<(usize, u32)>`; propagated through `ModalityReport` and `NetworkTickReport` |
+| [kernel-tick-params](0.4.0/kernel-tick-params.md) | `KernelTickParams` groups the 4 constant-per-loop params; `class` stays a direct arg — different lifecycle |
+| [redundant-compute-scores](0.4.0/redundant-compute-scores.md) | Drop two O(N·D) `compute_scores` calls in `GestaltKernelGraph::tick`; use `r1.scores`/`r2.scores` with grown-kernel guard |
 
 ## v0.3.0 — 2026-07-30
 

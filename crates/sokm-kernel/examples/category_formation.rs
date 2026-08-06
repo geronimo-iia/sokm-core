@@ -10,7 +10,7 @@
 
 use sokm::{DecayMode, SokmConfig, SparseEdgeStore};
 use sokm_kernel::store::KernelStore;
-use sokm_kernel::{KernelConfig, KernelGraph, compute_scores};
+use sokm_kernel::{KernelConfig, KernelGraph, KernelTickParams, compute_scores};
 
 fn main() {
     let sokm_cfg = SokmConfig::default();
@@ -35,14 +35,12 @@ fn main() {
     ];
 
     for (tick, &(x, class)) in training.iter().enumerate() {
-        let report = graph.tick(
-            x,
-            Some(class),
-            tick as u64,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
+        let report = graph.tick(x, Some(class), &KernelTickParams {
+            current_tick: tick as u64,
+            sokm_cfg: &sokm_cfg,
+            kernel_cfg: &kernel_cfg,
+            decay: DecayMode::Apply,
+        });
         if report.grew {
             println!(
                 "tick {tick:2}: new kernel grown, total = {}",

@@ -42,25 +42,30 @@ sokm-kernel = { version = "0.1", features = ["simd"] }
 ```
 
 ```rust
-use sokm::SokmConfig;
+use sokm::{DecayMode, SokmConfig};
 use sokm::HashEdgeStore;
-use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph};
+use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph, KernelTickParams};
 
 let mut graph: DefaultKernelGraph = KernelGraph::new(
     HashEdgeStore::default(),
     &KernelConfig::default(),
 );
 
-let cfg_sokm   = SokmConfig::default();
-let cfg_kernel = KernelConfig::default();
+let params = KernelTickParams {
+    current_tick: 0,
+    sokm_cfg: &SokmConfig::default(),
+    kernel_cfg: &KernelConfig::default(),
+    decay: DecayMode::Apply,
+};
 
 // First tick: novel input → kernel grown
-let report = graph.tick(&[1.0, 0.0, 0.5], Some(1), 0, &cfg_sokm, &cfg_kernel, false);
+let report = graph.tick(&[1.0, 0.0, 0.5], Some(1), &params);
 assert!(report.grew);
 assert_eq!(graph.kernel_count(), 1);
 
 // Second tick: familiar input → no growth
-let report = graph.tick(&[1.0, 0.0, 0.5], Some(1), 1, &cfg_sokm, &cfg_kernel, false);
+let params = KernelTickParams { current_tick: 1, ..params };
+let report = graph.tick(&[1.0, 0.0, 0.5], Some(1), &params);
 assert!(!report.grew);
 assert_eq!(graph.kernel_count(), 1);
 ```
@@ -170,12 +175,13 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | Symbol | Description |
 |--------|-------------|
 | `KernelGraph::new(edges, cfg)` | Create graph; takes edge store by move |
-| `KernelGraph::tick(x, label, t, sokm_cfg, kernel_cfg, dry_run)` | One learning step: activate → grow → strengthen → decay → prune → propagate. Returns `KernelTickReport` |
+| `KernelTickParams { current_tick, sokm_cfg, kernel_cfg, decay }` | Groups the per-loop config params for `tick`; construct once, pass by reference |
+| `KernelGraph::tick(x, class, &params)` | One learning step: activate → grow → strengthen → decay → prune → propagate. Returns `KernelTickReport` |
 | `KernelTickReport` | `grew: bool`, `best: Option<usize>`, `activated: Vec<(usize, f64)>`, `scores: Vec<f64>`, `newly_labelled: Vec<(usize, u32)>` |
 | `KernelGraph::propagate_soft(x, cfg)` | Score all kernels then spread activation through edges |
 | `KernelGraph::best_match(x, cfg)` | Return kernel index with highest propagated score |
 | `DefaultKernelStore::push(centroid, sigma, label)` | Add kernel manually (bypasses growth rule) |
-| `should_grow_direct(store, x, cfg)` | Growth check without edge access — for ECS callers |
+| `should_grow_direct(store, x, cfg)` | Growth check without edge access — usable without a full `KernelGraph` |
 | `compute_scores(store, x)` | Raw activation scores for all live kernels |
 | `Stm::update(idx, store)` / `Stm::blend_output(x, store, alpha)` | STM: record recent activations; blend centroid mean into output |
 | `ConfiguredModality::new(edges, sokm_cfg, kernel_cfg)` | Wrap a `KernelGraph` as a `sokm::Modality`; `tick` delegates to `KernelGraph::tick`, `compact` reindexes edges |

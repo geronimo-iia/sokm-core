@@ -1,6 +1,6 @@
 use sokm::{DecayMode, EdgeStore, ModalInput, Modality, ModalityReport, Reindex, SokmConfig};
 
-use crate::{KernelConfig, KernelGraph, KernelStore, compute_scores};
+use crate::{KernelConfig, KernelGraph, KernelStore, KernelTickParams, compute_scores};
 
 /// Adapter that wraps `KernelGraph` with stored config, implementing `Modality`.
 ///
@@ -45,14 +45,13 @@ where
     }
 
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
-        let report = self.graph.tick(
-            x,
-            input.class,
-            input.event_time,
-            &self.sokm_cfg,
-            &self.kernel_cfg,
-            DecayMode::Apply,
-        );
+        let params = KernelTickParams {
+            current_tick: input.event_time,
+            sokm_cfg: &self.sokm_cfg,
+            kernel_cfg: &self.kernel_cfg,
+            decay: DecayMode::Apply,
+        };
+        let report = self.graph.tick(x, input.class, &params);
         let activated = report
             .scores
             .iter()

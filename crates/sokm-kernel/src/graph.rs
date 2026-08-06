@@ -97,6 +97,17 @@ pub struct KernelGraph<S: EdgeStore<usize>, K: KernelStore = DefaultKernelStore>
 /// Convenience alias: KernelGraph with default kernel storage.
 pub type DefaultKernelGraph<S> = KernelGraph<S, DefaultKernelStore>;
 
+/// Grouped parameters for [`KernelGraph::tick`].
+///
+/// Separates per-call input data (`x`, `class`) from per-tick operation parameters
+/// that are constant across all activations in a tick loop.
+pub struct KernelTickParams<'a> {
+    pub current_tick: u64,
+    pub sokm_cfg: &'a SokmConfig,
+    pub kernel_cfg: &'a KernelConfig,
+    pub decay: DecayMode,
+}
+
 // This impl block requires `K: Default` — it provides `new()` which constructs
 // the kernel store via Default. The second impl block (below) requires only `K: KernelStore`
 // and covers all methods that operate on an already-constructed KernelGraph.
@@ -252,11 +263,13 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         &mut self,
         x: &[f64],
         class: Option<u32>,
-        current_tick: u64,
-        sokm_cfg: &SokmConfig,
-        kernel_cfg: &KernelConfig,
-        decay: DecayMode,
+        params: &KernelTickParams<'_>,
     ) -> KernelTickReport {
+        let current_tick = params.current_tick;
+        let sokm_cfg = params.sokm_cfg;
+        let kernel_cfg = params.kernel_cfg;
+        let decay = params.decay;
+
         // Step 1: direct activations — extinct kernels score 0.0 [Hoya Rule 3]
         #[cfg(feature = "simd")]
         let scores = self.compute_scores_simd(x);
@@ -560,6 +573,10 @@ mod tests {
         KernelConfig::default() // theta_k=0.1
     }
 
+    fn tp<'a>(current_tick: u64, sokm_cfg: &'a SokmConfig, kernel_cfg: &'a KernelConfig, decay: DecayMode) -> KernelTickParams<'a> {
+        KernelTickParams { current_tick, sokm_cfg, kernel_cfg, decay }
+    }
+
     #[test]
     fn kernel_graph_starts_empty() {
         let g: KernelGraph<HashEdgeStore<usize>> =
@@ -571,14 +588,7 @@ mod tests {
     fn kernel_graph_tick_grows_on_novel_input() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        let report = g.tick(
-            &[1.0, 2.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[1.0, 2.0], Some(0), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert!(report.grew);
         assert_eq!(g.kernel_count(), 1);
     }
@@ -588,23 +598,9 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         // First tick: grows
-        g.tick(
-            &[1.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         // Second tick same input: no growth (kernel explains it)
-        let report = g.tick(
-            &[1.0],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert!(!report.grew);
         assert_eq!(g.kernel_count(), 1);
     }
@@ -614,42 +610,14 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         // Add two kernels of different classes manually
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        ); // class 0
-        g.tick(
-            &[100.0],
-            Some(1),
-            2,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        ); // class 1 — far away, new kernel
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply)); // class 0
+        g.tick(&[100.0], Some(1), &tp(2, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply)); // class 1 — far away, new kernel
         // Now activate both with a point between them — they're different classes
         // We expect NO strengthening between kernel 0 (class 0) and kernel 1 (class 1)
         let edges_before = g.edge_count();
-        g.tick(
-            &[0.0],
-            Some(0),
-            3,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        ); // activates class 0 kernel only
+        g.tick(&[0.0], Some(0), &tp(3, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply)); // activates class 0 kernel only
         // Activate class 1 kernel explicitly via a close input
-        g.tick(
-            &[100.0],
-            Some(1),
-            4,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[100.0], Some(1), &tp(4, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         // Still no cross-class strengthening
         assert_eq!(g.edge_count(), edges_before);
     }
@@ -665,37 +633,16 @@ mod tests {
             ..KernelConfig::default()
         };
         // Tick 1: creates kernel at [0.0] class 0
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
         // Tick 2: creates kernel at [0.15] class 0 (gaussian ≈ 0.978 < 0.99 → new kernel)
-        g.tick(
-            &[0.15],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.15], Some(0), &tp(2, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
         assert_eq!(
             g.kernel_count(),
             2,
             "two kernels required for strengthening test"
         );
         // Both kernels are class 0, activating input between both should strengthen their link
-        let report = g.tick(
-            &[0.075],
-            Some(0),
-            3,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[0.075], Some(0), &tp(3, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
         assert!(report.sokm.strengthened > 0);
     }
 
@@ -707,31 +654,10 @@ mod tests {
             theta_k: 0.99,
             ..KernelConfig::default()
         };
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[0.15],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
+        g.tick(&[0.15], Some(0), &tp(2, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
         // Strengthen the link between kernels 0 and 1
-        g.tick(
-            &[0.075],
-            Some(0),
-            3,
-            &sokm_cfg(),
-            &cfg_low_theta,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.075], Some(0), &tp(3, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply));
 
         let spread = g.propagate_soft(&[0.0], &sokm_cfg());
         // Spread should be non-empty if link exists
@@ -769,30 +695,9 @@ mod tests {
             sigma_0: 1.0,
             ..KernelConfig::default()
         };
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg,
-            &cfg_always_grow,
-            DecayMode::Apply,
-        ); // kernel 0 at [0.0]
-        g.tick(
-            &[1.0],
-            Some(0),
-            2,
-            &sokm_cfg,
-            &cfg_always_grow,
-            DecayMode::Apply,
-        ); // kernel 1 at [1.0]
-        g.tick(
-            &[50.0],
-            Some(0),
-            3,
-            &sokm_cfg,
-            &cfg_always_grow,
-            DecayMode::Apply,
-        ); // kernel 2 far away
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg, &cfg_always_grow, DecayMode::Apply)); // kernel 0 at [0.0]
+        g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg, &cfg_always_grow, DecayMode::Apply)); // kernel 1 at [1.0]
+        g.tick(&[50.0], Some(0), &tp(3, &sokm_cfg, &cfg_always_grow, DecayMode::Apply)); // kernel 2 far away
         assert_eq!(g.kernel_count(), 3);
 
         // Edges from 0 and 1 to kernel 2.
@@ -804,7 +709,7 @@ mod tests {
         let expected_spread = sokm_cfg.gamma * 0.4 + sokm_cfg.gamma * 0.6;
         // kernel 2 at [50.0]: direct score ≈ 0; excited only via propagation.
         // spread >= theta_k=0.1 → no growth.
-        let report = g.tick(&[0.5], Some(0), 4, &sokm_cfg, &kernel_cfg, DecayMode::Apply);
+        let report = g.tick(&[0.5], Some(0), &tp(4, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
         assert!(
             !report.grew,
             "kernel 2 excited by propagation sum — no growth expected"
@@ -831,45 +736,17 @@ mod tests {
         // Build two kernels and strengthen their link.
         // theta_k=0.99: gaussian([0.075], [0.0], 1.0) ≈ 0.994 >= 0.99 → excited, no growth.
         // But gaussian([0.15], [0.0], 1.0) = exp(-0.0225) ≈ 0.978 < 0.99 → second kernel grows.
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &cfg_grow_always,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[0.15],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &cfg_grow_always,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_grow_always, DecayMode::Apply));
+        g.tick(&[0.15], Some(0), &tp(2, &sokm_cfg(), &cfg_grow_always, DecayMode::Apply));
         // Several ticks at midpoint to strengthen the 0↔1 link.
         for t in 3..20 {
-            g.tick(
-                &[0.075],
-                Some(0),
-                t,
-                &sokm_cfg(),
-                &cfg_grow_always,
-                DecayMode::Apply,
-            );
+            g.tick(&[0.075], Some(0), &tp(t, &sokm_cfg(), &cfg_grow_always, DecayMode::Apply));
         }
         let kernels_before = g.kernel_count();
 
         // kernel 0 scores 1.0 >= theta_k=0.01 → fires; spread on kernel 1 = gamma * w01.
         // gamma * w01 >= theta_k=0.01 → kernel 1 excited via propagation → growth suppressed.
-        let report = g.tick(
-            &[0.0],
-            Some(0),
-            20,
-            &sokm_cfg(),
-            &cfg_sensitive,
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[0.0], Some(0), &tp(20, &sokm_cfg(), &cfg_sensitive, DecayMode::Apply));
         assert!(!report.grew, "propagation should suppress growth");
         assert_eq!(g.kernel_count(), kernels_before);
     }
@@ -888,24 +765,10 @@ mod tests {
             theta_k: 0.01,
             ..KernelConfig::default()
         };
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
-        g.tick(
-            &[0.15],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &cfg_grow,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        g.tick(&[0.15], Some(0), &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
         for t in 3..15 {
-            g.tick(
-                &[0.075],
-                Some(0),
-                t,
-                &sokm_cfg(),
-                &cfg_grow,
-                DecayMode::Apply,
-            );
+            g.tick(&[0.075], Some(0), &tp(t, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
         }
 
         // propagate returns spread from kernel 0 firing on x=[0.0].
@@ -918,14 +781,7 @@ mod tests {
 
         // Build a fresh identical graph for tick test.
         let kernels_before = g.kernel_count();
-        let report = g.tick(
-            &[0.0],
-            Some(0),
-            15,
-            &sokm_cfg(),
-            &cfg_test,
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[0.0], Some(0), &tp(15, &sokm_cfg(), &cfg_test, DecayMode::Apply));
 
         // If propagate says kernel 1 is excited (spread >= theta_k), tick must suppress growth.
         if spread_on_1 >= cfg_test.theta_k {
@@ -946,23 +802,9 @@ mod tests {
             theta_k: 0.99,
             ..KernelConfig::default()
         };
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
-        g.tick(
-            &[0.15],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &cfg_grow,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[0.075],
-            Some(0),
-            3,
-            &sokm_cfg(),
-            &cfg_grow,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        g.tick(&[0.15], Some(0), &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        g.tick(&[0.075], Some(0), &tp(3, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
 
         // x=[0.0]: kernel 0 scores 1.0 (exact centroid); kernel 1 scores < 1.0.
         let _s_full = g.propagate_soft(&[0.0], &sokm_cfg());
@@ -1007,41 +849,20 @@ mod tests {
             ..SokmConfig::default()
         };
 
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg,
-            &cfg_always_grow,
-            DecayMode::Apply,
-        ); // kernel 0        g.tick(&[10.0], Some(0), 2, &sokm_cfg, &cfg_always_grow, DecayMode::Apply); // kernel 1 (far away)        g.edges.set_weight(0, 1, 1.0); // strong edge 0→1
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg, &cfg_always_grow, DecayMode::Apply)); // kernel 0        g.tick(&[10.0], Some(0), &tp(2, &sokm_cfg, &cfg_always_grow, DecayMode::Apply)); // kernel 1 (far away)        g.edges.set_weight(0, 1, 1.0); // strong edge 0→1
 
         // Tick 3: activate kernel 0 → propagates to kernel 1
-        g.tick(
-            &[0.0],
-            Some(0),
-            3,
-            &sokm_cfg,
-            &KernelConfig {
+        g.tick(&[0.0], Some(0), &tp(3, &sokm_cfg, &KernelConfig {
                 theta_k: 0.01,
                 ..KernelConfig::default()
-            },
-            DecayMode::Apply,
-        );
+            }, DecayMode::Apply));
 
         // Tick 4: activate kernel 1 directly, NOT kernel 0
         // prop_scratch must be clean — kernel 0 contribution must not carry over
-        let report = g.tick(
-            &[10.0],
-            Some(0),
-            4,
-            &sokm_cfg,
-            &KernelConfig {
+        let report = g.tick(&[10.0], Some(0), &tp(4, &sokm_cfg, &KernelConfig {
                 theta_k: 0.01,
                 ..KernelConfig::default()
-            },
-            DecayMode::Apply,
-        );
+            }, DecayMode::Apply));
         let _ = report;
         assert_eq!(
             g.prop_scratch.iter().filter(|&&v| v != 0.0).count(),
@@ -1062,14 +883,7 @@ mod tests {
         let sokm_cfg = SokmConfig::default();
 
         for i in 0..10 {
-            g.tick(
-                &[i as f64 * 100.0],
-                Some(0),
-                i as u64,
-                &sokm_cfg,
-                &cfg_always_grow,
-                DecayMode::Apply,
-            );
+            g.tick(&[i as f64 * 100.0], Some(0), &tp(i as u64, &sokm_cfg, &cfg_always_grow, DecayMode::Apply));
         }
         // Step 1.5 resizes before propagation each tick, so after a grow tick
         // scratch covers kernels.len() at tick-start, not the just-added kernel.
@@ -1087,14 +901,7 @@ mod tests {
     fn kernel_graph_tick_updates_last_activated() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        let report = g.tick(
-            &[1.0],
-            Some(0),
-            5,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[1.0], Some(0), &tp(5, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         let idx = report.activated_kernel;
         assert_eq!(g.kernels().last_activated(idx), 5);
     }
@@ -1103,22 +910,8 @@ mod tests {
     fn kernel_graph_tick_last_activated_advances_with_tick() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        g.tick(
-            &[1.0],
-            Some(0),
-            5,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
-        let r = g.tick(
-            &[1.0],
-            Some(0),
-            10,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], Some(0), &tp(5, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
+        let r = g.tick(&[1.0], Some(0), &tp(10, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         let idx = r.activated_kernel;
         assert_eq!(g.kernels().last_activated(idx), 10);
     }
@@ -1132,9 +925,9 @@ mod tests {
             ..kernel_cfg()
         };
         // tick 1: kernel 0 grows and is activated at tick 1
-        g.tick(&[1.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         // tick 7: inactivity = 7 - 1 = 6 > p1_kernel=5 → extinct
-        let report = g.tick(&[1000.0], Some(0), 7, &sokm_cfg(), &cfg, DecayMode::Apply);
+        let report = g.tick(&[1000.0], Some(0), &tp(7, &sokm_cfg(), &cfg, DecayMode::Apply));
         assert_eq!(report.newly_extinct, 1);
         assert!(g.kernels().is_extinct(0));
     }
@@ -1147,9 +940,9 @@ mod tests {
             p1_kernel: 10,
             ..kernel_cfg()
         };
-        g.tick(&[1.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         // tick 6: inactivity = 5 <= p1_kernel=10 → not extinct
-        let report = g.tick(&[1000.0], Some(0), 6, &sokm_cfg(), &cfg, DecayMode::Apply);
+        let report = g.tick(&[1000.0], Some(0), &tp(6, &sokm_cfg(), &cfg, DecayMode::Apply));
         assert_eq!(report.newly_extinct, 0);
         assert!(!g.kernels().is_extinct(0));
     }
@@ -1164,7 +957,7 @@ mod tests {
             ..kernel_cfg()
         };
         // tick 5: new kernel born at tick 5, last_activated=5, inactivity=0, NOT > 0 → survives
-        let report = g.tick(&[1.0], Some(0), 5, &sokm_cfg(), &cfg, DecayMode::Apply);
+        let report = g.tick(&[1.0], Some(0), &tp(5, &sokm_cfg(), &cfg, DecayMode::Apply));
         assert!(report.grew);
         assert_eq!(report.newly_extinct, 0);
     }
@@ -1195,30 +988,9 @@ mod tests {
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg_grow);
 
         // Grow 3 kernels at ticks 1, 2, 3
-        g.tick(
-            &[0.0],
-            Some(0),
-            1,
-            &sokm_cfg_val,
-            &kernel_cfg_grow,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[10.0],
-            Some(0),
-            2,
-            &sokm_cfg_val,
-            &kernel_cfg_grow,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[20.0],
-            Some(0),
-            3,
-            &sokm_cfg_val,
-            &kernel_cfg_grow,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg_val, &kernel_cfg_grow, DecayMode::Apply));
+        g.tick(&[10.0], Some(0), &tp(2, &sokm_cfg_val, &kernel_cfg_grow, DecayMode::Apply));
+        g.tick(&[20.0], Some(0), &tp(3, &sokm_cfg_val, &kernel_cfg_grow, DecayMode::Apply));
         assert_eq!(g.kernel_count(), 3);
 
         // Set an edge between kernels 0 and 2 (the one that will be dropped)
@@ -1227,14 +999,7 @@ mod tests {
 
         // tick 5: no growth (input close to kernel 1, normal theta_k); marks kernel 0 extinct
         // kernel 0 inactivity = 5-1=4 > 3 → extinct; kernels 1 and 2 survive
-        g.tick(
-            &[10.0],
-            Some(0),
-            5,
-            &sokm_cfg_val,
-            &kernel_cfg_normal,
-            DecayMode::Apply,
-        );
+        g.tick(&[10.0], Some(0), &tp(5, &sokm_cfg_val, &kernel_cfg_normal, DecayMode::Apply));
         assert!(g.kernels().is_extinct(0));
         assert!(!g.kernels().is_extinct(1));
         assert_eq!(g.kernel_count(), 3);
@@ -1246,14 +1011,7 @@ mod tests {
         assert_eq!(g.edge_count(), 0);
 
         // Subsequent tick still works
-        let report = g.tick(
-            &[10.0],
-            Some(0),
-            6,
-            &sokm_cfg_val,
-            &kernel_cfg_normal,
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[10.0], Some(0), &tp(6, &sokm_cfg_val, &kernel_cfg_normal, DecayMode::Apply));
         let _ = report;
     }
 
@@ -1268,38 +1026,10 @@ mod tests {
             KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
 
         // Build some state
-        g.tick(
-            &[0.0, 0.0],
-            Some(0),
-            1,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[1.0, 0.0],
-            Some(0),
-            2,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[0.0, 1.0],
-            Some(0),
-            3,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[0.0, 0.0],
-            Some(0),
-            4,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        ); // reinforce first kernel
+        g.tick(&[0.0, 0.0], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        g.tick(&[1.0, 0.0], Some(0), &tp(2, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        g.tick(&[0.0, 1.0], Some(0), &tp(3, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        g.tick(&[0.0, 0.0], Some(0), &tp(4, &sokm_cfg, &kernel_cfg, DecayMode::Apply)); // reinforce first kernel
         let n_kernels = g.kernel_count();
         let n_edges = g.edge_count();
 
@@ -1321,14 +1051,7 @@ mod tests {
     fn tick_with_none_class_creates_unlabelled_kernel() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        g.tick(
-            &[1.0],
-            None,
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], None, &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert!(g.kernels().class_opt(0).is_none());
     }
 
@@ -1336,14 +1059,7 @@ mod tests {
     fn tick_with_some_class_creates_labelled_kernel() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        g.tick(
-            &[1.0],
-            Some(3),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], Some(3), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert_eq!(g.kernels().class_opt(0), Some(3));
     }
 
@@ -1351,23 +1067,9 @@ mod tests {
     fn unlabelled_kernel_does_not_participate_in_strengthening() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        let report = g.tick(
-            &[1.0],
-            None,
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        let report = g.tick(&[1.0], None, &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         // Second tick near first kernel — class Some(0), but kernel 0 is unlabelled
-        let report2 = g.tick(
-            &[1.0],
-            Some(0),
-            2,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        let report2 = g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert_eq!(
             report2.sokm.strengthened, 0,
             "unlabelled kernel excluded from filter"
@@ -1383,11 +1085,11 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(1), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[0.1], Some(2), 2, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(1), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.1], Some(2), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
         // Co-activate both many times — labelled kernel should NOT change class
         for t in 3..10 {
-            g.tick(&[0.05], Some(1), t, &sokm_cfg(), &cfg, DecayMode::Apply);
+            g.tick(&[0.05], Some(1), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
         }
         assert_eq!(g.kernels().class_opt(0), Some(1));
     }
@@ -1402,18 +1104,18 @@ mod tests {
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         // kernel 0: labelled Some(1)
-        g.tick(&[0.0], Some(1), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(1), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         // kernel 1: unlabelled, close to kernel 0
         let cfg_grow = KernelConfig {
             theta_k: 2.0,
             ..cfg.clone()
         };
-        g.tick(&[0.1], None, 2, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
+        g.tick(&[0.1], None, &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
         assert_eq!(g.kernel_count(), 2);
         assert!(g.kernels().class_opt(1).is_none());
         // Co-activate threshold=2 times — using cfg with low theta_k so both fire
-        let r1 = g.tick(&[0.05], Some(1), 3, &sokm_cfg(), &cfg, DecayMode::Apply);
-        let r2 = g.tick(&[0.05], Some(1), 4, &sokm_cfg(), &cfg, DecayMode::Apply);
+        let r1 = g.tick(&[0.05], Some(1), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let r2 = g.tick(&[0.05], Some(1), &tp(4, &sokm_cfg(), &cfg, DecayMode::Apply));
         let total_labelled = r1.newly_labelled.len() + r2.newly_labelled.len();
         assert_eq!(total_labelled, 1, "inheritance must fire exactly once");
         assert_eq!(g.kernels().class_opt(1), Some(1));
@@ -1428,15 +1130,15 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(1), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(1), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         let cfg_grow = KernelConfig {
             theta_k: 2.0,
             ..cfg.clone()
         };
-        g.tick(&[0.1], None, 2, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
+        g.tick(&[0.1], None, &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
         // Tick 4 times (threshold - 1)
         for t in 3..7 {
-            g.tick(&[0.05], Some(1), t, &sokm_cfg(), &cfg, DecayMode::Apply);
+            g.tick(&[0.05], Some(1), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
         }
         assert!(
             g.kernels().class_opt(1).is_none(),
@@ -1453,17 +1155,17 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(1), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(1), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         let cfg_grow = KernelConfig {
             theta_k: 2.0,
             ..cfg.clone()
         };
-        g.tick(&[0.1], None, 2, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
+        g.tick(&[0.1], None, &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
         assert!(g.kernels().class_opt(1).is_none());
         // Tick exactly threshold times
         let mut labelled = false;
         for t in 3..=5 {
-            let r = g.tick(&[0.05], Some(1), t, &sokm_cfg(), &cfg, DecayMode::Apply);
+            let r = g.tick(&[0.05], Some(1), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
             if !r.newly_labelled.is_empty() {
                 for &(kernel_idx, inherited_class) in &r.newly_labelled {
                     assert_eq!(inherited_class, 1u32);
@@ -1486,14 +1188,14 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(1), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(1), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         let cfg_grow = KernelConfig {
             theta_k: 2.0,
             ..cfg.clone()
         };
-        g.tick(&[0.1], None, 2, &sokm_cfg(), &cfg_grow, DecayMode::Apply);
-        g.tick(&[0.05], Some(1), 3, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[0.05], Some(1), 4, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.1], None, &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        g.tick(&[0.05], Some(1), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05], Some(1), &tp(4, &sokm_cfg(), &cfg, DecayMode::Apply));
         // After inheritance the entry for (1, 0) must be removed
         assert!(
             g.coactivation_counts.is_empty(),
@@ -1514,23 +1216,9 @@ mod tests {
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &cfg_grow);
-        g.tick(&[0.0], None, 1, &sokm_cfg(), &cfg_grow, DecayMode::Apply); // kernel 0: unlabelled
-        g.tick(
-            &[100.0],
-            Some(1),
-            2,
-            &sokm_cfg(),
-            &cfg_grow,
-            DecayMode::Apply,
-        ); // kernel 1: labelled
-        g.tick(
-            &[200.0],
-            Some(2),
-            3,
-            &sokm_cfg(),
-            &cfg_grow,
-            DecayMode::Apply,
-        ); // kernel 2: labelled, far away
+        g.tick(&[0.0], None, &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply)); // kernel 0: unlabelled
+        g.tick(&[100.0], Some(1), &tp(2, &sokm_cfg(), &cfg_grow, DecayMode::Apply)); // kernel 1: labelled
+        g.tick(&[200.0], Some(2), &tp(3, &sokm_cfg(), &cfg_grow, DecayMode::Apply)); // kernel 2: labelled, far away
         // Manually mark kernel 2 extinct and insert co-activation count for (0, 1) pair
         g.kernels.mark_extinct(2);
         g.coactivation_counts.insert((0, 1), 5);
@@ -1549,14 +1237,7 @@ mod tests {
     fn empty_graph_tick_then_compact_no_panic() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        g.tick(
-            &[1.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         g.kernels_mut().mark_extinct(0);
         g.compact(); // no panic
     }
@@ -1565,14 +1246,7 @@ mod tests {
     fn compact_when_no_kernels_extinct_returns_zero() {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
-        g.tick(
-            &[1.0],
-            Some(0),
-            1,
-            &sokm_cfg(),
-            &kernel_cfg(),
-            DecayMode::Apply,
-        );
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &kernel_cfg(), DecayMode::Apply));
         assert_eq!(g.compact(), 0);
     }
 
@@ -1583,9 +1257,9 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[10.0], Some(0), 2, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[20.0], Some(0), 3, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[10.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[20.0], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.kernels_mut().mark_extinct(1);
         let map = g.compact_with_map();
         assert_eq!(map, vec![Some(0), None, Some(1)]);
@@ -1600,9 +1274,9 @@ mod tests {
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         // Grow 3 kernels
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[100.0], Some(0), 2, &sokm_cfg(), &cfg, DecayMode::Apply);
-        g.tick(&[200.0], Some(0), 3, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[100.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[200.0], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
         // STM capacity=2, should have evicted one by now
         assert_eq!(g.stm_len(), 2);
     }
@@ -1614,7 +1288,7 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        let report = g.tick(&[1.0], Some(0), 0, &sokm_cfg(), &cfg, DecayMode::Apply);
+        let report = g.tick(&[1.0], Some(0), &tp(0, &sokm_cfg(), &cfg, DecayMode::Apply));
         assert!(report.grew);
         assert_eq!(report.newly_extinct, 0);
         assert!(!g.kernels().is_extinct(0));
@@ -1627,7 +1301,7 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.set_edge(0, 0, 1.0);
         let spread = g.propagate(&[0.0], &cfg, &sokm_cfg());
         assert!(spread.is_empty());
@@ -1641,7 +1315,7 @@ mod tests {
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.kernels_mut().mark_extinct(0);
         let spread = g.propagate_soft(&[0.0], &sokm_cfg());
         assert!(spread.is_empty());
@@ -1657,22 +1331,8 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
 
-        g.tick(
-            &[0.0, 0.0],
-            Some(0),
-            1,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
-        g.tick(
-            &[1.0, 0.0],
-            Some(0),
-            2,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
+        g.tick(&[0.0, 0.0], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        g.tick(&[1.0, 0.0], Some(0), &tp(2, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
 
         let bytes = rmp_serde::to_vec(&g).unwrap();
         let mut back: KernelGraph<HashEdgeStore<usize>> = rmp_serde::from_slice(&bytes).unwrap();
@@ -1681,14 +1341,7 @@ mod tests {
         assert!(back.coactivation_counts.is_empty());
 
         // tick still works after reload
-        let report = back.tick(
-            &[0.0, 0.0],
-            Some(0),
-            3,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
-        );
+        let report = back.tick(&[0.0, 0.0], Some(0), &tp(3, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
         assert!(!report.grew);
     }
 
@@ -1698,12 +1351,12 @@ mod tests {
         let scfg = sokm_cfg();
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &kcfg);
         // Seed: unlabelled at [0.0], labelled at [2.0]
-        g.tick(&[0.0], None, 0, &scfg, &kcfg, DecayMode::Apply);
-        g.tick(&[2.0], Some(1), 1, &scfg, &kcfg, DecayMode::Apply);
+        g.tick(&[0.0], None, &tp(0, &scfg, &kcfg, DecayMode::Apply));
+        g.tick(&[2.0], Some(1), &tp(1, &scfg, &kcfg, DecayMode::Apply));
         // Mix point [1.0] co-activates both kernels with DecayMode::Skip
         let mut fired = false;
         for t in 2u64..=15 {
-            let r = g.tick(&[1.0], Some(1), t, &scfg, &kcfg, DecayMode::Skip);
+            let r = g.tick(&[1.0], Some(1), &tp(t, &scfg, &kcfg, DecayMode::Skip));
             if !r.newly_labelled.is_empty() {
                 fired = true;
             }
@@ -1716,12 +1369,12 @@ mod tests {
         let cfg = kernel_cfg();
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         // grow kernel 0
-        g.tick(&[0.0], Some(0), 1, &sokm_cfg(), &cfg, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         // plant a known edge weight
         g.set_edge(0, 0, 0.5);
         // tick far away so kernel 0 is not activated (score ≈ 0, no strengthen);
         // skip_decay=true means decay step is skipped
-        g.tick(&[1000.0], Some(0), 2, &sokm_cfg(), &cfg, DecayMode::Skip);
+        g.tick(&[1000.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Skip));
         assert!(
             (g.edges().get_weight(0, 0) - 0.5).abs() < 1e-10,
             "edge weight must not decay when skip_decay=true"
