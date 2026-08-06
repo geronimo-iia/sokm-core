@@ -60,6 +60,8 @@ where
     pub(crate) cross: CrossEdgeStore,
     pub dim1: usize,  // remain pub — read-only config, no invariant to protect
     pub dim2: usize,  // remain pub — read-only config, no invariant to protect
+    #[cfg_attr(feature = "serde", serde(skip))]
+    last_tick: u64,
 }
 
 impl<S1, S2, K1, K2> GestaltKernelGraph<S1, S2, K1, K2>
@@ -76,6 +78,7 @@ where
             cross: CrossEdgeStore::new(),
             dim1,
             dim2,
+            last_tick: 0,
         }
     }
 }
@@ -104,6 +107,7 @@ where
             cross: CrossEdgeStore::new(),
             dim1,
             dim2,
+            last_tick: 0,
         }
     }
 
@@ -131,6 +135,12 @@ where
             self.dim2,
             self.dim1 + self.dim2
         );
+        debug_assert!(
+            current_tick >= self.last_tick,
+            "current_tick must be non-decreasing: got {current_tick} after {}",
+            self.last_tick
+        );
+        self.last_tick = current_tick;
         let (x1, x2) = x.split_at(self.dim1);
         let params = KernelTickParams {
             current_tick,
@@ -548,7 +558,7 @@ mod tests {
 
         let cfg = GestaltConfig {
             kernel: KernelConfig {
-                p1_kernel: 0,
+                p1_kernel: 1,
                 theta_k: 0.99,
                 ..KernelConfig::default()
             },

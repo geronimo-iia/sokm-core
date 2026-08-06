@@ -15,6 +15,7 @@ pub struct KernelConfig {
     /// Inactivity extinction period for kernels, in ticks. [Hoya pp. 80–99, Rule 3]
     /// Kernel inactive for > p1_kernel ticks since last_activated is marked extinct.
     /// Default: u64::MAX — extinction disabled unless caller opts in.
+    /// Must be > 0; use small values (e.g. 1–5) for aggressive extinction.
     /// See `KernelTickReport::newly_extinct` for the per-tick count.
     pub p1_kernel: u64,
     /// Co-activation count for label inheritance. [Hoya §4.3]
@@ -36,6 +37,8 @@ pub enum KernelConfigError {
     InvalidQ(f64),
     #[error("stm_capacity must be > 0")]
     InvalidStmCapacity,
+    #[error("p1_kernel must be > 0 (0 means extinct after one inactive tick, almost never intended)")]
+    InvalidP1Kernel,
 }
 
 impl Default for KernelConfig {
@@ -69,6 +72,9 @@ impl KernelConfig {
         }
         if self.stm_capacity == 0 {
             return Err(KernelConfigError::InvalidStmCapacity);
+        }
+        if self.p1_kernel == 0 {
+            return Err(KernelConfigError::InvalidP1Kernel);
         }
         Ok(())
     }
@@ -140,6 +146,12 @@ mod tests {
             stm_capacity: 0,
             ..KernelConfig::default()
         };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn p1_kernel_zero_is_invalid() {
+        let cfg = KernelConfig { p1_kernel: 0, ..KernelConfig::default() };
         assert!(cfg.validate().is_err());
     }
 
