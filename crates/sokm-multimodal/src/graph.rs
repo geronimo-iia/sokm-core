@@ -55,11 +55,11 @@ where
     K1: KernelStore,
     K2: KernelStore,
 {
-    pub modal1: KernelGraph<S1, K1>,
-    pub modal2: KernelGraph<S2, K2>,
-    pub cross: CrossEdgeStore,
-    pub dim1: usize,
-    pub dim2: usize,
+    pub(crate) modal1: KernelGraph<S1, K1>,
+    pub(crate) modal2: KernelGraph<S2, K2>,
+    pub(crate) cross: CrossEdgeStore,
+    pub dim1: usize,  // remain pub — read-only config, no invariant to protect
+    pub dim2: usize,  // remain pub — read-only config, no invariant to protect
 }
 
 impl<S1, S2, K1, K2> GestaltKernelGraph<S1, S2, K1, K2>
@@ -220,7 +220,7 @@ where
         result
     }
 
-    pub fn compact(&mut self) -> (usize, usize)
+    pub fn compact_with_map(&mut self) -> (Vec<Option<usize>>, Vec<Option<usize>>)
     where
         S1: Reindex,
         S2: Reindex,
@@ -228,10 +228,41 @@ where
         let map1 = self.modal1.compact_with_map();
         let map2 = self.modal2.compact_with_map();
         self.cross.reindex(&map1, &map2);
+        (map1, map2)
+    }
+
+    pub fn compact(&mut self) -> (usize, usize)
+    where
+        S1: Reindex,
+        S2: Reindex,
+    {
+        let (map1, map2) = self.compact_with_map();
         (
             map1.iter().filter(|m| m.is_none()).count(),
             map2.iter().filter(|m| m.is_none()).count(),
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_cross_edge_for_test(&mut self, i: usize, j: usize, w: f64) {
+        self.cross.set(i, j, w);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cross_edges_mut_for_test(&mut self) -> &mut CrossEdgeStore {
+        &mut self.cross
+    }
+
+    pub fn modal1(&self) -> &KernelGraph<S1, K1> {
+        &self.modal1
+    }
+
+    pub fn modal2(&self) -> &KernelGraph<S2, K2> {
+        &self.modal2
+    }
+
+    pub fn cross_edges(&self) -> &CrossEdgeStore {
+        &self.cross
     }
 
     pub fn kernel_count_modal1(&self) -> usize {
@@ -316,7 +347,7 @@ mod tests {
         );
         let cfg = GestaltConfig::default();
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        assert!(g.modal1.kernel_count() > 0 && g.modal2.kernel_count() > 0);
+        assert!(g.kernel_count_modal1() > 0 && g.kernel_count_modal2() > 0);
     }
 
     #[test]
@@ -330,12 +361,12 @@ mod tests {
         );
         let cfg = GestaltConfig::default();
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        let count1 = g.modal1.kernel_count();
-        let count2 = g.modal2.kernel_count();
+        let count1 = g.kernel_count_modal1();
+        let count2 = g.kernel_count_modal2();
         assert!(count1 > 0 && count2 > 0);
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
-        assert_eq!(g.modal1.kernel_count(), count1);
-        assert_eq!(g.modal2.kernel_count(), count2);
+        assert_eq!(g.kernel_count_modal1(), count1);
+        assert_eq!(g.kernel_count_modal2(), count2);
     }
 
     #[test]
@@ -349,8 +380,8 @@ mod tests {
         );
         let cfg = GestaltConfig::default();
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        if g.modal1.kernel_count() > 0 && g.modal2.kernel_count() > 0 {
-            assert!(g.cross.edge_count() > 0);
+        if g.kernel_count_modal1() > 0 && g.kernel_count_modal2() > 0 {
+            assert!(g.cross_edge_count() > 0);
         }
     }
 
@@ -377,7 +408,7 @@ mod tests {
             ..GestaltConfig::default()
         };
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        assert_eq!(g.cross.edge_count(), 0);
+        assert_eq!(g.cross_edge_count(), 0);
     }
 
     #[test]
@@ -403,7 +434,7 @@ mod tests {
             ..GestaltConfig::default()
         };
         g.tick(&[1.0, 0.0, 0.0, 1.0], None, 0, &cfg, DecayMode::Apply);
-        assert_eq!(g.cross.edge_count(), 0);
+        assert_eq!(g.cross_edge_count(), 0);
     }
 
     #[test]
@@ -488,7 +519,7 @@ mod tests {
         let cfg = GestaltConfig::default();
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
         g.tick(&[0.0, 1.0, 0.0, 1.0], Some(1), 1, &cfg, DecayMode::Apply);
-        let initial_edges = g.cross.edge_count();
+        let initial_edges = g.cross_edge_count();
         let (removed1, removed2) = g.compact();
         assert_eq!(removed1, 0);
         assert_eq!(removed2, 0);
@@ -511,9 +542,9 @@ mod tests {
             2,
             &GestaltConfig::default(),
         );
-        g.cross.set(0, 0, 0.5);
-        g.cross.set(1, 0, 0.3);
-        assert_eq!(g.cross.edge_count(), 2);
+        g.set_cross_edge_for_test(0, 0, 0.5);
+        g.set_cross_edge_for_test(1, 0, 0.3);
+        assert_eq!(g.cross_edge_count(), 2);
 
         let cfg = GestaltConfig {
             kernel: KernelConfig {
@@ -542,7 +573,7 @@ mod tests {
             removed1 > 0,
             "At least one modal1 kernel should be compacted"
         );
-        assert!(g.cross.edge_count() <= 2);
+        assert!(g.cross_edge_count() <= 2);
     }
 
     #[test]
@@ -558,7 +589,7 @@ mod tests {
         for t in 0..5u64 {
             g.tick(&[1.0, 0.0, 0.0, 1.0], None, t, &cfg, DecayMode::Apply);
         }
-        assert_eq!(g.cross.edge_count(), 0);
+        assert_eq!(g.cross_edge_count(), 0);
     }
 
     #[test]
@@ -584,7 +615,7 @@ mod tests {
             ..GestaltConfig::default()
         };
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        assert!(g.cross.edge_count() > 0);
+        assert!(g.cross_edge_count() > 0);
     }
 
     #[test]
@@ -605,10 +636,10 @@ mod tests {
             ..GestaltConfig::default()
         };
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 0, &cfg, DecayMode::Apply);
-        let edges_after_first = g.cross.edge_count();
+        let edges_after_first = g.cross_edge_count();
         let report = g.tick(&[0.0, 1.0, 1.0, 0.0], Some(2), 1, &cfg, DecayMode::Apply);
         if edges_after_first > 0 {
-            assert!(report.cross_pruned > 0 || g.cross.edge_count() < edges_after_first);
+            assert!(report.cross_pruned > 0 || g.cross_edge_count() < edges_after_first);
         }
     }
 
@@ -637,9 +668,9 @@ mod tests {
             2,
             &cfg,
         );
-        g.cross.set(0, 0, 0.5);
-        CrossStore::touch(&mut g.cross, 0, 0, 0);
-        assert_eq!(g.cross.edge_count(), 1);
+        g.set_cross_edge_for_test(0, 0, 0.5);
+        CrossStore::touch(g.cross_edges_mut_for_test(), 0, 0, 0);
+        assert_eq!(g.cross_edge_count(), 1);
         let report = g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 100, &cfg, DecayMode::Apply);
         assert!(
             report.cross_pruned > 0,
@@ -660,11 +691,11 @@ mod tests {
         for t in 0..3u64 {
             g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), t, &cfg, DecayMode::Apply);
         }
-        let edges_before = g.cross.edge_count();
+        let edges_before = g.cross_edge_count();
         let (r1, r2) = g.compact();
         assert_eq!(r1, 0);
         assert_eq!(r2, 0);
-        assert_eq!(g.cross.edge_count(), edges_before);
+        assert_eq!(g.cross_edge_count(), edges_before);
     }
 
     #[test]
@@ -796,7 +827,7 @@ mod tests {
         for t in 1..20u64 {
             g.tick(&[0.5, 0.5, 0.5, 0.5], Some(2), t, &cfg, DecayMode::Apply);
         }
-        assert_eq!(g.cross.edge_count(), 0, "All cross edges should decay to 0");
+        assert_eq!(g.cross_edge_count(), 0, "All cross edges should decay to 0");
     }
 
     #[test]

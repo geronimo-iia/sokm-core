@@ -18,8 +18,8 @@ fn main() {
         }
         println!(
             "ticks={n:5}: modal1_kernels={:5} modal2_kernels={:5} cross_edges={:5}",
-            g.modal1.kernel_count(),
-            g.modal2.kernel_count(),
+            g.kernel_count_modal1(),
+            g.kernel_count_modal2(),
             g.cross_edge_count(),
         );
     }

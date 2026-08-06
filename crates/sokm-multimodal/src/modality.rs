@@ -51,14 +51,14 @@ where
         let report = self
             .graph
             .tick(x, input.class, input.event_time, &self.cfg, DecayMode::Apply);
-        let offset = self.graph.modal1.kernel_count();
+        let offset = self.graph.kernel_count_modal1();
         let mut activated: Vec<(usize, Option<u32>)> = report
             .modal1
             .scores
             .iter()
             .enumerate()
             .filter(|&(_, &s)| s > 0.0)
-            .map(|(i, _)| (i, self.graph.modal1.kernels().class_opt(i)))
+            .map(|(i, _)| (i, self.graph.modal1().kernels().class_opt(i)))
             .collect();
         activated.extend(
             report
@@ -67,7 +67,7 @@ where
                 .iter()
                 .enumerate()
                 .filter(|&(_, &s)| s > 0.0)
-                .map(|(i, _)| (i + offset, self.graph.modal2.kernels().class_opt(i))),
+                .map(|(i, _)| (i + offset, self.graph.modal2().kernels().class_opt(i))),
         );
         let mut newly_labelled = report.modal1.newly_labelled;
         newly_labelled.extend(
@@ -83,12 +83,10 @@ where
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {
-        let n1 = self.graph.modal1.kernel_count();
-        let n2 = self.graph.modal2.kernel_count();
-        let map1 = self.graph.modal1.compact_with_map();
-        let map2 = self.graph.modal2.compact_with_map();
-        self.graph.cross.reindex(&map1, &map2);
-        let new_n1 = self.graph.modal1.kernel_count();
+        let n1 = self.graph.kernel_count_modal1();
+        let n2 = self.graph.kernel_count_modal2();
+        let (map1, map2) = self.graph.compact_with_map();
+        let new_n1 = self.graph.kernel_count_modal1();
         let mut merged = Vec::with_capacity(n1 + n2);
         merged.extend_from_slice(&map1);
         merged.extend(map2.iter().map(|m| m.map(|i| i + new_n1)));
@@ -96,7 +94,7 @@ where
     }
 
     fn kernel_count(&self) -> usize {
-        self.graph.modal1.kernel_count() + self.graph.modal2.kernel_count()
+        self.graph.kernel_count_modal1() + self.graph.kernel_count_modal2()
     }
 
     fn kernel_class(&self, i: usize) -> Option<u32> {
