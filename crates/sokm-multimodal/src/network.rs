@@ -38,6 +38,7 @@ pub struct ModalNetwork {
     modalities: Vec<Box<dyn Modality>>,
     cross: HashMap<(usize, usize), CrossEdgeStore>,
     cross_cfg: CrossSokmConfig,
+    last_event_time: Vec<u64>,
 }
 
 impl ModalNetwork {
@@ -46,6 +47,7 @@ impl ModalNetwork {
             modalities: Vec::new(),
             cross: HashMap::new(),
             cross_cfg,
+            last_event_time: Vec::new(),
         }
     }
 
@@ -53,6 +55,7 @@ impl ModalNetwork {
     pub fn add_modality(&mut self, modality: Box<dyn Modality>) -> usize {
         let idx = self.modalities.len();
         self.modalities.push(modality);
+        self.last_event_time.push(0);
         idx
     }
 
@@ -97,11 +100,28 @@ impl ModalNetwork {
     /// `xs[i]` is the input vector for modality `i`.
     /// `inputs[i]` carries class and event time for modality `i`.
     ///
+    /// Cross-edge strengthen and `prune_inactive` are anchored to `inputs[src].event_time`
+    /// for each registered `(src, dst)` edge — the src modality's clock governs the edge.
+    /// `event_time` must be non-decreasing per modality across calls; backward time causes
+    /// `prune_inactive` to compute `saturating_sub(0)` and silently retain dead edges.
+    /// After reconstruction via `ModalNetworkBuilder`, event_time tracking resets to 0 —
+    /// the first tick after rebuild always passes.
+    ///
     /// # Panics
     /// Panics if `xs.len()` or `inputs.len()` does not equal `modality_count()`.
     pub fn tick(&mut self, xs: &[&[f64]], inputs: &[ModalInput]) -> NetworkTickReport {
         assert_eq!(xs.len(), self.modalities.len(), "xs length must match modality count");
         assert_eq!(inputs.len(), self.modalities.len(), "inputs length must match modality count");
+
+        for (i, input) in inputs.iter().enumerate() {
+            debug_assert!(
+                input.event_time >= self.last_event_time[i],
+                "event_time must be non-decreasing: modality {i} got {} after {}",
+                input.event_time,
+                self.last_event_time[i]
+            );
+            self.last_event_time[i] = input.event_time;
+        }
 
         // Phase 1: tick all modalities.
         let reports: Vec<ModalityReport> = self

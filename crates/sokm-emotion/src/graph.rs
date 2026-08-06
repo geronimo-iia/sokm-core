@@ -164,6 +164,12 @@ where
         current_tick: u64,
         decay: DecayMode,
     ) -> EmotionalTickReport {
+        debug_assert!(
+            e_target[0].is_finite() && e_target[1].is_finite(),
+            "e_target must be finite: got [{}, {}]",
+            e_target[0],
+            e_target[1]
+        );
         // Step 1
         let params = sokm_kernel::KernelTickParams {
             current_tick,

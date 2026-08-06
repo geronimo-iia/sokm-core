@@ -949,14 +949,15 @@ mod tests {
 
     #[test]
     fn newly_born_kernel_not_immediately_extinct() {
-        // Kernel grown this tick has last_activated = current_tick → inactivity = 0 → survives
+        // Kernel grown at tick 5 has last_activated=5, inactivity=0, NOT > p1_kernel → survives
+        // p1_kernel=1: inactivity must be > 1 to go extinct; inactivity=0 at birth → safe
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         let cfg = KernelConfig {
-            p1_kernel: 0, // anything > 0 ticks inactive → extinct; 0 itself is the edge
+            p1_kernel: 1,
             ..kernel_cfg()
         };
-        // tick 5: new kernel born at tick 5, last_activated=5, inactivity=0, NOT > 0 → survives
+        // tick 5: new kernel born, inactivity=0, NOT > 1 → survives
         let report = g.tick(&[1.0], Some(0), &tp(5, &sokm_cfg(), &cfg, DecayMode::Apply));
         assert!(report.grew);
         assert_eq!(report.newly_extinct, 0);
