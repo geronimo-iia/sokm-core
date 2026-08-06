@@ -41,8 +41,8 @@ fn main() {
     }
 
     println!("After 500 ticks:");
-    println!("  modal1 kernels: {}", g.modal1.kernel_count());
-    println!("  modal2 kernels: {}", g.modal2.kernel_count());
+    println!("  modal1 kernels: {}", g.kernel_count_modal1());
+    println!("  modal2 kernels: {}", g.kernel_count_modal2());
     println!("  cross edges:    {}", g.cross_edge_count());
 
     let mut r1 = g.recall_from(&a1, 0, &cfg);

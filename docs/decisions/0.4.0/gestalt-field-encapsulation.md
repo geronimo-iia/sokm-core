@@ -1,7 +1,7 @@
 # Decision: GestaltKernelGraph field encapsulation
 
 **Date:** 2026-08-06
-**Status:** Proposed — see plan `2026-08-06-gestalt-field-encapsulation.md`
+**Status:** Implemented
 
 ## Context
 
