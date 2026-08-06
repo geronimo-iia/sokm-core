@@ -224,3 +224,33 @@ silent wrong results.
 **Where enforced in code:**
 - `sokm-multimodal/src/network.rs` — `compact()` `match (src == idx, dst == idx)` arm.
 - Covered by test: `compact_reindexes_cross_edges` in `network.rs`.
+
+---
+
+## 12. Birth-tick emotion lag: newly-grown kernel excluded from global emotion update
+
+**Location:** `sokm-emotion/src/graph.rs` — `EmotionalKernelGraph::tick()`
+
+**Rule:** On the tick when a new kernel is grown, the new kernel's activation score
+(1.0 at birth — it is the exact centroid of the input) is **not** included in
+`KernelTickReport::scores`. The global emotion state update (`update_global_emotion`)
+uses `report.scores`, which was computed before growth. The new kernel therefore
+contributes nothing to `E(n+1)` on its birth tick.
+
+**Why it exists:** `KernelGraph::tick` computes scores at Step 1, before the growth
+check at Step 4. The new kernel does not exist when scores are computed. Recomputing
+scores after growth would require a second O(N·D) gaussian scan and would violate
+Invariant #7 (no second gaussian scan in the emotion layer).
+
+**Accepted by design:** The one-tick lag is a known, accepted consequence of the
+score-reuse invariant (#7). On the tick after birth, the new kernel participates
+normally in the global emotion update.
+
+**What breaks if violated:** Attempting to include the new kernel's score by
+recomputing after growth would introduce a second gaussian scan (violating #7)
+and would require `EmotionalKernelGraph` to know about the growth event before
+`KernelTickReport` is returned — a layering violation.
+
+**Where documented:**
+- `sokm-kernel/src/graph.rs` — `KernelTickReport::scores` field doc comment (Invariant #7).
+- This invariant.
