@@ -165,14 +165,13 @@ where
         decay: DecayMode,
     ) -> EmotionalTickReport {
         // Step 1
-        let report = self.graph.tick(
-            x,
-            class,
+        let params = sokm_kernel::KernelTickParams {
             current_tick,
-            &self.cfg.sokm,
-            &self.cfg.kernel,
+            sokm_cfg: &self.cfg.sokm,
+            kernel_cfg: &self.cfg.kernel,
             decay,
-        );
+        };
+        let report = self.graph.tick(x, class, &params);
 
         // Step 2
         if report.grew {

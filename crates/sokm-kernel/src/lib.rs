@@ -36,7 +36,7 @@ pub use unit::KernelUnit;
 pub use store::{DefaultKernelStore, KernelStore};
 
 // Convenience wrapper
-pub use graph::{DefaultKernelGraph, KernelGraph, KernelTickReport};
+pub use graph::{DefaultKernelGraph, KernelGraph, KernelTickParams, KernelTickReport};
 
 // Modality adapter
 pub use modality::ConfiguredModality;
