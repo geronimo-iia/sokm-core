@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `KernelGraph::tick`: `activated_kernel` fallback to 0 guarded by `debug_assert!`
 
 ### Changed
+- `CrossEdgeStore` internal storage: `weights` + `ticks` fields merged into `edges: HashMap<(usize,usize),(f64,u64)>` — halves HashMap overhead on training path; serde representation is incompatible with 0.3.x serialised data (breaking)
 - `NetworkTickReport` now derives `Clone`
 - `EmotionConfigError` is now `#[non_exhaustive]`; added `Sokm` and `Kernel` variants
 - `sokm-kernel/src/lib.rs`: removed "for direct ECS use" wording from re-export comments

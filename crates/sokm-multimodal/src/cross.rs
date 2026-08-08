@@ -48,16 +48,14 @@ pub trait CrossStore {
 /// O(1) get/set, O(1) sources lookup via reverse index.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CrossEdgeStore {
-    weights: std::collections::HashMap<(usize, usize), f64>,
-    ticks: std::collections::HashMap<(usize, usize), u64>,
+    edges: std::collections::HashMap<(usize, usize), (f64, u64)>,
     reverse: std::collections::HashMap<usize, Vec<usize>>,
 }
 
 impl CrossEdgeStore {
     pub fn new() -> Self {
         Self {
-            weights: std::collections::HashMap::new(),
-            ticks: std::collections::HashMap::new(),
+            edges: std::collections::HashMap::new(),
             reverse: std::collections::HashMap::new(),
         }
     }
@@ -87,12 +85,12 @@ impl Default for CrossEdgeStore {
 
 impl CrossStore for CrossEdgeStore {
     fn get(&self, i: usize, j: usize) -> f64 {
-        self.weights.get(&(i, j)).copied().unwrap_or(0.0)
+        self.edges.get(&(i, j)).map_or(0.0, |e| e.0)
     }
 
     fn set(&mut self, i: usize, j: usize, w: f64) {
         if w <= 0.0 {
-            if self.weights.remove(&(i, j)).is_some()
+            if self.edges.remove(&(i, j)).is_some()
                 && let Some(sources) = self.reverse.get_mut(&j)
             {
                 sources.retain(|&s| s != i);
@@ -100,20 +98,22 @@ impl CrossStore for CrossEdgeStore {
                     self.reverse.remove(&j);
                 }
             }
-            self.ticks.remove(&(i, j));
         } else {
-            if self.weights.insert((i, j), w).is_none() {
-                // new edge — add to reverse index
+            // entry API: single lookup. Preserve existing tick on weight update.
+            let entry = self.edges.entry((i, j));
+            let is_new = matches!(entry, std::collections::hash_map::Entry::Vacant(_));
+            entry.and_modify(|e| e.0 = w).or_insert((w, 0));
+            if is_new {
                 self.reverse.entry(j).or_default().push(i);
             }
         }
     }
 
     fn targets(&self, i: usize) -> Vec<(usize, f64)> {
-        self.weights
+        self.edges
             .iter()
             .filter(|(key, _)| key.0 == i)
-            .map(|(key, &v)| (key.1, v))
+            .map(|(key, e)| (key.1, e.0))
             .collect()
     }
 
@@ -122,40 +122,38 @@ impl CrossStore for CrossEdgeStore {
             .get(&j)
             .map(|srcs| {
                 srcs.iter()
-                    .filter_map(|&i| self.weights.get(&(i, j)).map(|&w| (i, w)))
+                    .filter_map(|&i| self.edges.get(&(i, j)).map(|e| (i, e.0)))
                     .collect()
             })
             .unwrap_or_default()
     }
 
     fn touch(&mut self, i: usize, j: usize, tick: u64) {
-        // Only touch if the edge actually exists in weights.
-        if self.weights.contains_key(&(i, j)) {
-            self.ticks.insert((i, j), tick);
+        if let Some(e) = self.edges.get_mut(&(i, j)) {
+            e.1 = tick;
         }
     }
 
     fn last_active(&self, i: usize, j: usize) -> u64 {
-        self.ticks.get(&(i, j)).copied().unwrap_or(0)
+        self.edges.get(&(i, j)).map_or(0, |e| e.1)
     }
 
     fn edge_count(&self) -> usize {
-        self.weights.len()
+        self.edges.len()
     }
 
     fn scale_all(&mut self, factor: f64) {
-        for v in self.weights.values_mut() {
-            *v *= factor;
+        for e in self.edges.values_mut() {
+            e.0 *= factor;
         }
     }
 
     fn apply_increments(&mut self, deltas: &[(usize, usize, f64)], cfg: &CrossSokmConfig) {
         for &(i, j, _delta) in deltas {
-            if let Some(w) = self.weights.get_mut(&(i, j)) {
-                let new_w = (*w + _delta).min(cfg.w_max);
-                *w = new_w;
+            if let Some(e) = self.edges.get_mut(&(i, j)) {
+                e.0 = (e.0 + _delta).min(cfg.w_max);
             } else {
-                self.weights.insert((i, j), cfg.w_init);
+                self.edges.insert((i, j), (cfg.w_init, 0));
                 self.reverse.entry(j).or_default().push(i);
             }
         }
@@ -163,14 +161,13 @@ impl CrossStore for CrossEdgeStore {
 
     fn prune_below(&mut self, threshold: f64) -> usize {
         let to_remove: Vec<(usize, usize)> = self
-            .weights
+            .edges
             .iter()
-            .filter(|&(_, &v)| v < threshold)
+            .filter(|(_, e)| e.0 < threshold)
             .map(|(&k, _)| k)
             .collect();
         for &(i, j) in &to_remove {
-            self.weights.remove(&(i, j));
-            self.ticks.remove(&(i, j));
+            self.edges.remove(&(i, j));
             if let Some(sources) = self.reverse.get_mut(&j) {
                 sources.retain(|&s| s != i);
                 if sources.is_empty() {
@@ -183,18 +180,14 @@ impl CrossStore for CrossEdgeStore {
 
     fn prune_inactive(&mut self, current_tick: u64, p1: u64) -> usize {
         let to_remove: Vec<(usize, usize)> = self
-            .weights
-            .keys()
-            .filter(|k| {
-                let last = self.ticks.get(k).copied().unwrap_or(0);
-                current_tick.saturating_sub(last) > p1
-            })
-            .copied()
+            .edges
+            .iter()
+            .filter(|(_, e)| current_tick.saturating_sub(e.1) > p1)
+            .map(|(&k, _)| k)
             .collect();
         let count = to_remove.len();
         for &(i, j) in &to_remove {
-            self.weights.remove(&(i, j));
-            self.ticks.remove(&(i, j));
+            self.edges.remove(&(i, j));
             if let Some(sources) = self.reverse.get_mut(&j) {
                 sources.retain(|&s| s != i);
                 if sources.is_empty() {
@@ -206,24 +199,14 @@ impl CrossStore for CrossEdgeStore {
     }
 
     fn reindex(&mut self, map1: &[Option<usize>], map2: &[Option<usize>]) {
-        let old_weights: Vec<_> = self.weights.drain().collect();
-        let old_ticks: Vec<_> = self.ticks.drain().collect();
+        let old_edges: Vec<_> = self.edges.drain().collect();
         self.reverse.clear();
-
-        for ((old_i, old_j), w) in old_weights {
+        for ((old_i, old_j), (w, t)) in old_edges {
             let new_i = map1.get(old_i).and_then(|x| *x);
             let new_j = map2.get(old_j).and_then(|x| *x);
             if let (Some(ni), Some(nj)) = (new_i, new_j) {
-                self.weights.insert((ni, nj), w);
+                self.edges.insert((ni, nj), (w, t));
                 self.reverse.entry(nj).or_default().push(ni);
-            }
-        }
-
-        for ((old_i, old_j), t) in old_ticks {
-            let new_i = map1.get(old_i).and_then(|x| *x);
-            let new_j = map2.get(old_j).and_then(|x| *x);
-            if let (Some(ni), Some(nj)) = (new_i, new_j) {
-                self.ticks.insert((ni, nj), t);
             }
         }
     }

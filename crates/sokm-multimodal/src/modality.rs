@@ -2,7 +2,6 @@ use sokm::{DecayMode, EdgeStore, ModalInput, Modality, ModalityReport, Reindex};
 use sokm_kernel::{DefaultKernelStore, KernelStore};
 
 use crate::config::GestaltConfig;
-use crate::cross::CrossStore;
 use crate::graph::GestaltKernelGraph;
 
 /// Adapter that wraps `GestaltKernelGraph` with stored config, implementing `Modality`.
