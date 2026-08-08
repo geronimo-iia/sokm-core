@@ -223,6 +223,174 @@ fn bench_recall_simd(c: &mut Criterion) {
     group.finish();
 }
 
+/// Build a CrossEdgeStore with exactly `n_edges` edges, uniformly distributed.
+/// src ∈ [0, sqrt(n_edges)), dst ∈ [0, sqrt(n_edges)), touched at tick 1.
+fn make_cross_store(n_edges: usize) -> CrossEdgeStore {
+    let side = (n_edges as f64).sqrt().ceil() as usize + 1;
+    let mut store = CrossEdgeStore::new();
+    let mut count = 0;
+    'outer: for i in 0..side {
+        for j in 0..side {
+            store.set(i, j, 0.5);
+            CrossStore::touch(&mut store, i, j, 1);
+            count += 1;
+            if count >= n_edges {
+                break 'outer;
+            }
+        }
+    }
+    store
+}
+
+/// Build a dense gestalt graph: n kernels per modality, require_class_match=false,
+/// each kernel pair co-activates → O(n²) cross edges bounded by p1.
+fn make_graph_dense(n: usize, d: usize) -> DefaultGestaltGraph {
+    let mut cfg = GestaltConfig::default();
+    cfg.cross.require_class_match = false;
+    cfg.cross.p1 = (n * 2) as u64;
+    let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), d, d, &cfg);
+    // Two passes: all kernels born first, then cross-strengthen saturates
+    for i in 0..n {
+        let x: Vec<f64> = (0..d)
+            .map(|j| (i * d + j) as f64 * 10.0)
+            .chain((0..d).map(|j| (i * d + j) as f64 * 20.0))
+            .collect();
+        g.tick(&x, Some((i % 8) as u32), i as u64, &cfg, DecayMode::Apply);
+    }
+    for i in 0..n {
+        let x: Vec<f64> = (0..d)
+            .map(|j| (i * d + j) as f64 * 10.0)
+            .chain((0..d).map(|j| (i * d + j) as f64 * 20.0))
+            .collect();
+        g.tick(&x, Some((i % 8) as u32), (n + i) as u64, &cfg, DecayMode::Apply);
+    }
+    g
+}
+
+fn bench_gestalt_tick_large(c: &mut Criterion) {
+    let mut group = c.benchmark_group("gestalt_tick_large");
+    // Reduced sample size — setup cost is high at large n
+    group.sample_size(10);
+    let nd_pairs: &[(usize, usize)] = &[(5_000, 16), (10_000, 16), (5_000, 64), (10_000, 64)];
+    for &(n, d) in nd_pairs {
+        let cfg = GestaltConfig::default();
+        let x: Vec<f64> = (0..d)
+            .map(|i| i as f64 * 0.005)
+            .chain((0..d).map(|i| i as f64 * 0.003))
+            .collect();
+        group.bench_function(BenchmarkId::new("NxD", format!("{n}x{d}")), |b| {
+            b.iter_batched(
+                || make_graph(n, d),
+                |mut g| {
+                    g.tick(
+                        black_box(&x),
+                        black_box(Some(0)),
+                        black_box(99999),
+                        black_box(&cfg),
+                        DecayMode::Apply,
+                    )
+                },
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
+fn bench_cross_scale_all(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cross_scale_all");
+    for &n_edges in &[1_000usize, 10_000, 100_000, 500_000] {
+        group.bench_function(BenchmarkId::new("edges", n_edges), |b| {
+            b.iter_batched(
+                || make_cross_store(n_edges),
+                |mut store| CrossStore::scale_all(black_box(&mut store), black_box(0.99)),
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
+fn bench_cross_prune_inactive(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cross_prune_inactive");
+    for &n_edges in &[1_000usize, 10_000, 100_000, 500_000] {
+        group.bench_function(BenchmarkId::new("edges", n_edges), |b| {
+            b.iter_batched(
+                || make_cross_store(n_edges),
+                // current_tick=1000, p1=500 → edges touched at tick 1 survive (1000-1=999 > 500 → pruned)
+                // use p1=u64::MAX to bench iteration cost without removal cost
+                |mut store| {
+                    CrossStore::prune_inactive(
+                        black_box(&mut store),
+                        black_box(1000),
+                        black_box(u64::MAX),
+                    )
+                },
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
+fn bench_cross_apply_increments(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cross_apply_increments");
+    for &n_edges in &[1_000usize, 10_000, 100_000] {
+        let side = (n_edges as f64).sqrt().ceil() as usize + 1;
+        // All deltas hit existing edges (update path, not insert path)
+        let deltas: Vec<(usize, usize, f64)> = (0..side)
+            .flat_map(|i| (0..side).map(move |j| (i, j, 0.05)))
+            .take(n_edges)
+            .collect();
+        let cfg = GestaltConfig::default().cross;
+        group.bench_function(BenchmarkId::new("edges", n_edges), |b| {
+            b.iter_batched(
+                || make_cross_store(n_edges),
+                |mut store| {
+                    CrossStore::apply_increments(
+                        black_box(&mut store),
+                        black_box(&deltas),
+                        black_box(&cfg),
+                    )
+                },
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
+fn bench_gestalt_tick_dense(c: &mut Criterion) {
+    let mut group = c.benchmark_group("gestalt_tick_dense");
+    group.sample_size(10);
+    // Dense: require_class_match=false → many cross edges built up
+    let nd_pairs: &[(usize, usize)] = &[(100, 16), (500, 16), (1_000, 16)];
+    for &(n, d) in nd_pairs {
+        let mut cfg = GestaltConfig::default();
+        cfg.cross.require_class_match = false;
+        let x: Vec<f64> = (0..d)
+            .map(|i| i as f64 * 0.005)
+            .chain((0..d).map(|i| i as f64 * 0.003))
+            .collect();
+        group.bench_function(BenchmarkId::new("NxD", format!("{n}x{d}")), |b| {
+            b.iter_batched(
+                || make_graph_dense(n, d),
+                |mut g| {
+                    g.tick(
+                        black_box(&x),
+                        black_box(Some(0)),
+                        black_box(99999),
+                        black_box(&cfg),
+                        DecayMode::Apply,
+                    )
+                },
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
 #[cfg(not(feature = "simd"))]
 criterion_group!(
     benches,
@@ -232,6 +400,11 @@ criterion_group!(
     bench_compact_reindex,
     bench_recall_from,
     bench_recall_from_modal2,
+    bench_gestalt_tick_large,
+    bench_gestalt_tick_dense,
+    bench_cross_scale_all,
+    bench_cross_prune_inactive,
+    bench_cross_apply_increments,
 );
 
 #[cfg(feature = "simd")]
@@ -244,6 +417,11 @@ criterion_group!(
     bench_recall_from,
     bench_recall_from_modal2,
     bench_recall_simd,
+    bench_gestalt_tick_large,
+    bench_gestalt_tick_dense,
+    bench_cross_scale_all,
+    bench_cross_prune_inactive,
+    bench_cross_apply_increments,
 );
 
 criterion_main!(benches);
