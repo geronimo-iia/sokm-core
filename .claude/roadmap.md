@@ -55,8 +55,8 @@ wave can start when the previous wave is merged.
 
 | ID | Item | Doc / ref |
 |----|------|-----------|
-| B1 | Redundant `compute_scores` in `GestaltKernelGraph::tick` | `redundant-compute-scores.md` |
-| B2 | `GestaltKernelGraph` field encapsulation | `gestalt-field-encapsulation.md` |
+| B1 | ✓ DONE — Redundant `compute_scores` already fixed (r1.scores used directly) | — |
+| B2 | ✓ DONE — `dim1`/`dim2` → `pub(crate)` + accessors added, invariant comment fixed | — |
 | B3 | `ModalNetworkBuilder::build() -> Result` (deferred validation) | `modal-network-builder-deferred-validation.md` |
 | B4 | `p1_kernel: 0` validation | `p1-kernel-zero-behavior.md` |
 | B5 | `ModalNetwork` timestamp monotonicity | `modal-network-timestamp-monotonicity.md` |

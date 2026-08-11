@@ -58,8 +58,8 @@ where
     pub(crate) modal1: KernelGraph<S1, K1>,
     pub(crate) modal2: KernelGraph<S2, K2>,
     pub(crate) cross: CrossEdgeStore,
-    pub dim1: usize,  // remain pub — read-only config, no invariant to protect
-    pub dim2: usize,  // remain pub — read-only config, no invariant to protect
+    pub(crate) dim1: usize,  // invariant: == centroid dimension of every modal1 kernel
+    pub(crate) dim2: usize,  // invariant: == centroid dimension of every modal2 kernel
     #[cfg_attr(feature = "serde", serde(skip))]
     last_tick: u64,
 }
@@ -285,6 +285,14 @@ where
 
     pub fn cross_edge_count(&self) -> usize {
         self.cross.edge_count()
+    }
+
+    pub fn dim1(&self) -> usize {
+        self.dim1
+    }
+
+    pub fn dim2(&self) -> usize {
+        self.dim2
     }
 
     /// Returns `(kernel_idx, score)` for all kernels with score > 0.0.

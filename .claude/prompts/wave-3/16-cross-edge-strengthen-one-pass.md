@@ -7,11 +7,12 @@ Branch: `develop` (at `dab2c72`). Create `perf/cross-edge-strengthen-one-pass` b
 Workspace: 4 crates — `sokm`, `sokm-kernel`, `sokm-emotion`, `sokm-multimodal`.
 
 **What exists today:**
-- `CrossEdgeStore::strengthen()` in `crates/sokm/src/cross.rs` makes multiple passes over cross-edge entries
+- `CrossEdgeStore` has merged `edges: HashMap<(i,j),(f64,u64)>` — B18 (map merge) already landed
+- `CrossStore::strengthen` default impl in `crates/sokm-multimodal/src/cross.rs` still makes two passes over `deltas`: `apply_increments` (one `get_mut`/`insert` per delta) then a second loop calling `touch` (another `get_mut` per delta)
 - Improvement doc: `docs/improvements/cross-edge-store-strengthen-one-pass.md`
 
 **Why this item exists:**
-Single-pass accumulation eliminates redundant iteration. Narrow, well-documented scope.
+B18 merge eliminated the structural split. Remaining gap: two HashMap lookups per delta in `strengthen`. Override on `CrossEdgeStore` folds into one. Narrow, well-documented scope.
 
 ## Goal
 
@@ -30,13 +31,14 @@ Plan file to write: `.claude/plans/2026-08-11-cross-edge-strengthen-one-pass.md`
 
 **Key decisions:**
 - Read the improvement doc FIRST — condition and notes are already specified
-- Read the current `strengthen()` implementation to understand the multi-pass structure before writing tasks
-- The condition for applying the optimization is stated in the doc — respect it
+- Read `strengthen` default impl in `cross.rs` — confirm two-pass structure before writing tasks
+- Implement as a `strengthen` override on `CrossEdgeStore` impl block (not a trait change)
+- The condition for applying the optimization is stated in the doc — respect it (profile-gated)
 
 **Files to read before writing tasks:**
-- `docs/improvements/cross-edge-store-strengthen-one-pass.md` — full spec
-- `crates/sokm/src/cross.rs` — current `strengthen()` implementation
-- `crates/sokm/tests/integration.rs` — existing cross-edge tests
+- `docs/improvements/cross-edge-store-strengthen-one-pass.md` — full spec including the one-pass code shape
+- `crates/sokm-multimodal/src/cross.rs` — `CrossStore` trait default + `CrossEdgeStore` impl
+- `crates/sokm-multimodal/tests/` — existing cross-edge tests
 
 **Do NOT change:**
 - `strengthen()` public signature

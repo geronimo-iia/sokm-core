@@ -1,6 +1,6 @@
 # Improvement: CrossEdgeStore::strengthen One-Pass Optimization
 
-**Status:** Proposed. Follow-on from `cross-edge-store-merge`.
+**Status:** Proposed. `cross-edge-store-merge` prerequisite already landed (2026-08-11).
 
 ## Problem
 
@@ -15,11 +15,11 @@ fn strengthen(&mut self, deltas: &[(usize, usize, f64)], cfg: &CrossSokmConfig, 
 }
 ```
 
-For `CrossEdgeStore`, this does **two HashMap lookups per delta**:
-1. `apply_increments` — `edges.get_mut` or `edges.insert`
-2. `touch` — `edges.get_mut`
+The merge (`cross-edge-store-merge`) unified `weights` + `ticks` into `edges: HashMap<(i,j),(f64,u64)>`. That landed. The remaining gap: `strengthen` default impl still makes **two passes over `deltas`**:
+1. `apply_increments` — `edges.get_mut` or `edges.insert` per delta
+2. second loop in `strengthen` — `touch` = another `edges.get_mut` per delta
 
-Both touch the same key. With the merged `edges` map, a concrete override on `CrossEdgeStore` could fold both operations into one:
+Same key, two lookups. A concrete `CrossEdgeStore` override folds both into one:
 
 ```rust
 impl CrossEdgeStore {
