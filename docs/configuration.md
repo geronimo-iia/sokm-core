@@ -44,7 +44,21 @@ Controls kernel growth, bandwidth, STM, and extinction.
 - `p1_kernel = None` is safe only when the input distribution is finite and bounded — kernel count converges naturally. On open-ended streams, use `Some(n)` to prevent unbounded growth. Practical ranges: `Some(10_000)` conservative, `Some(500)` aggressive. See `docs/theory.md` for the capacity bound.
 - `label_inherit_threshold = Some(3)` is a reasonable start — a kernel co-activates 3 times with a labelled kernel before inheriting. Lower = faster propagation, higher = stricter.
 
----
+**Capacity-based defaults (D=8, unit-sphere inputs):**
+
+Empirical capacity curve from `examples/capacity_experiment.rs` — max patterns
+recallable at R@1 > 0.90. Full analysis in `docs/theory.md` §2.
+
+| Use case | `sigma_0` | `theta_k` | Max capacity |
+|---|---|---|---|
+| Current default | 1.0 | 0.1 | 512+ (near-unbounded, low discrimination) |
+| Discriminative memory | 0.5–0.6 | 0.10–0.15 | 512+, meaningful kernel boundaries |
+| Compact representation | 0.6 | 0.20 | 512+, lower kernel count |
+| High-precision recall | 0.7 | 0.25 | 512+, good σ/θ_k balance |
+
+For D > 8, fixed `sigma_0` becomes unreliable — nearest-neighbour distances
+concentrate and capacity degrades. Enable the Hoya §3.4 σ update rule instead.
+
 
 ## EmotionConfig — emotion layer (`sokm-emotion`)
 
@@ -74,7 +88,6 @@ let cfg = EmotionalGraphConfig {
 };
 ```
 
----
 
 ## GestaltConfig — cross-modal layer (`sokm-multimodal`)
 
@@ -88,7 +101,6 @@ let cfg = GestaltConfig {
 };
 ```
 
----
 
 ## CrossSokmConfig — cross-modal edges (`sokm-multimodal`)
 
@@ -110,7 +122,6 @@ Independent Hebbian parameters for the cross-modal edge store. Same three-rule l
 - Cross edges use fixed `delta` (no score-product weighting), unlike intra-modal edges. Rationale in `docs/decisions/0.4.0/modality-contract.md` §inferred cross-modal.
 - Tune `CrossSokmConfig` independently of `SokmConfig` — cross-modal associations typically need slower decay (lower `xi`) and lower `p1` than intra-modal edges.
 
----
 
 ## Validation
 

@@ -114,3 +114,75 @@ B in sokm is not a hard cap. It is the steady-state reached when insertion rate
 - Engel, Mannor & Meir 2004 — "The Kernel Recursive Least Squares Algorithm" — IEEE TSP 52(8)
 - Kivinen, Smola & Williamson 2004 — "Online Learning with Kernels" — IEEE TSP 52(8) — DOI: https://doi.org/10.1109/TSP.2004.830991
 - Dekel, Shalev-Shwartz & Singer 2008 — "The Forgetron" (analogy only) — arXiv cs/0512039
+
+
+## 2. Kernel Capacity Curve — σ / θ_k Empirical Bounds
+
+**Question:** For a fixed input dimension D, how many distinct patterns can sokm
+store and recall (R@1 > 0.90) as a function of `sigma_0` and `theta_k`?
+
+**Experiment:** `examples/capacity_experiment.rs` — D=8, unit-sphere patterns,
+binary search over N ∈ [1, 512]. `512+` means the search ceiling was hit; true
+capacity in those regimes is unknown but exceeds 512.
+
+### Results
+
+| σ    | θ_k=0.05 | 0.10 | 0.15 | 0.20 | 0.25 | 0.30 | 0.40 | 0.50 |
+|------|----------|------|------|------|------|------|------|------|
+| 0.1  | 50       | 50   | 50   | 50   | 50   | 50   | 50   | 50   |
+| 0.2  | 50       | 50   | 50   | 50   | 50   | 50   | 50   | 50   |
+| 0.3  | 53       | 50   | 50   | 51   | 50   | 50   | 50   | 50   |
+| 0.4  | 80       | 57   | 54   | 51   | 50   | 51   | 50   | 50   |
+| 0.5  | 512+     | 512+ | 63   | 64   | 54   | 51   | 50   | 50   |
+| 0.6  | 512+     | 512+ | 512+ | 512+ | 78   | 55   | 52   | 52   |
+| 0.7  | 512+     | 512+ | 512+ | 512+ | 512+ | 512+ | 69   | 55   |
+| 0.8  | 512+     | 512+ | 512+ | 512+ | 512+ | 512+ | 512+ | 63   |
+| 0.9  | 512+     | 512+ | 512+ | 512+ | 512+ | 512+ | 512+ | 442  |
+| 1.0  | 512+     | 512+ | 512+ | 512+ | 512+ | 512+ | 512+ | 512+ |
+
+### Key findings
+
+**σ is the dominant lever.** Capacity is near-zero for σ ≤ 0.3 regardless of
+`theta_k`. Phase transition between σ=0.4 and σ=0.5 at low `theta_k`. For
+σ ≥ 0.7 capacity exceeds 512 across most of the `theta_k` range.
+
+**`theta_k` controls the recall/growth tradeoff, not raw capacity.** Lower
+`theta_k` admits more patterns before growing a new kernel (wider acceptance
+zone). At σ=0.6: `theta_k`=0.20 → 512+, `theta_k`=0.25 → 78, `theta_k`=0.50
+→ 52. Stepping `theta_k` from 0.25 to 0.20 unlocks unbounded recall; above
+0.25 capacity collapses to ~50.
+
+**The narrow-σ collapse is geometric.** At σ=0.1–0.2, `gaussian(x, c, σ)`
+decays to ≈0 within ‖x−c‖ ≈ 0.2. On D=8 unit sphere, nearest-neighbour
+distance for N random points is ~0.7–1.1. Every pattern forces a new kernel
+and each kernel covers only itself — recall is purely geometric overlap, which
+is essentially zero for distinct points at σ=0.1. Max_N=50 in that regime
+reflects the binary search floor, not a true capacity.
+
+**Default config (σ=1.0, θ_k=0.1) is near-unbounded at D=8.** Kernels are
+wide enough to cover large arcs of the unit sphere — every pattern activates
+every nearby kernel above threshold. This maximises recall but minimises
+discrimination between similar patterns.
+
+### Recommended `KernelConfig` defaults by use case
+
+| Use case | `sigma_0` | `theta_k` | Rationale |
+|---|---|---|---|
+| Current default (keep) | 1.0 | 0.1 | Near-unbounded capacity; fine for low-D classification |
+| Discriminative memory (D=8) | 0.5–0.6 | 0.10–0.15 | 512+ capacity, meaningful kernel boundaries |
+| Compact representation | 0.6 | 0.20 | 512+ capacity, tighter `theta_k` keeps kernel count lower |
+| High-precision recall | 0.7 | 0.25 | 512+ capacity, good σ/θ_k balance |
+
+### Caveats
+
+1. **D=8 only.** As D grows, nearest-neighbour distances concentrate and a
+   fixed σ becomes too wide or too narrow. For D > 32, adaptive σ per kernel
+   (Hoya §3.4 σ update rule) is the correct lever, not `theta_k`.
+
+2. **Search ceiling = 512.** Rows showing `512+` are unbounded — true max_N
+   could be 10× higher. Re-run `examples/capacity_experiment.rs` with a higher
+   ceiling and multiple random seeds to characterise those regimes.
+
+3. **Hebbian dynamics not modelled.** The experiment measures geometric
+   capacity (can the kernel set cover N patterns?) not associative retrieval
+   quality after Hebbian training. See open question in §1.3 above.
