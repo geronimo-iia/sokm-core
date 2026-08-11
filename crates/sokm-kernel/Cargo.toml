@@ -24,6 +24,7 @@ sokm = { workspace = true }
 serde_json = { workspace = true }
 rmp-serde = { workspace = true }
 static_assertions = { workspace = true }
+proptest = { workspace = true }
 
 [features]
 default = []
