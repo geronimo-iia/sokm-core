@@ -159,6 +159,18 @@ impl CrossStore for CrossEdgeStore {
         }
     }
 
+    fn strengthen(&mut self, deltas: &[(usize, usize, f64)], cfg: &CrossSokmConfig, tick: u64) {
+        for &(i, j, delta) in deltas {
+            if let Some(e) = self.edges.get_mut(&(i, j)) {
+                e.0 = (e.0 + delta).min(cfg.w_max);
+                e.1 = tick;
+            } else {
+                self.edges.insert((i, j), (cfg.w_init, tick));
+                self.reverse.entry(j).or_default().push(i);
+            }
+        }
+    }
+
     fn prune_below(&mut self, threshold: f64) -> usize {
         let to_remove: Vec<(usize, usize)> = self
             .edges
@@ -527,6 +539,45 @@ mod tests {
         let cfg = CrossSokmConfig::default();
         store.strengthen(&[], &cfg, 99);
         assert_eq!(store.edge_count(), 0);
+    }
+
+    #[test]
+    fn strengthen_new_edge_tick_set_not_zero() {
+        // New edge: weight = w_init (delta NOT applied), tick = provided tick (not 0)
+        let mut store = CrossEdgeStore::new();
+        let cfg = CrossSokmConfig::default();
+        store.strengthen(&[(0usize, 1usize, cfg.delta)], &cfg, 7);
+        assert!(
+            (CrossStore::get(&store, 0, 1) - cfg.w_init).abs() < 1e-9,
+            "new edge weight must be w_init, delta is ignored on first encounter"
+        );
+        assert_eq!(
+            CrossStore::last_active(&store, 0, 1),
+            7,
+            "new edge tick must be set immediately, not left at 0"
+        );
+    }
+
+    #[test]
+    fn strengthen_existing_edge_weight_and_tick_both_updated() {
+        // Existing edge: weight incremented + clamped, tick updated — in one logical operation
+        let mut store = CrossEdgeStore::new();
+        let cfg = CrossSokmConfig::default();
+        // Prime the edge (first call creates at w_init, tick=5)
+        store.strengthen(&[(0usize, 1usize, cfg.delta)], &cfg, 5);
+        let w_after_first = CrossStore::get(&store, 0, 1);
+        // Second call: increments weight, updates tick
+        store.strengthen(&[(0usize, 1usize, cfg.delta)], &cfg, 10);
+        let expected_w = (w_after_first + cfg.delta).min(cfg.w_max);
+        assert!(
+            (CrossStore::get(&store, 0, 1) - expected_w).abs() < 1e-9,
+            "existing edge: weight must be incremented by delta and clamped to w_max"
+        );
+        assert_eq!(
+            CrossStore::last_active(&store, 0, 1),
+            10,
+            "existing edge: tick must be updated to the new tick"
+        );
     }
 
     // --- Free function tests (finding #20) ---
