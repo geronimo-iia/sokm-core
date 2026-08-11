@@ -45,6 +45,36 @@ pub fn compute_scores(store: &impl KernelStore, x: &[f64], cfg: &KernelConfig) -
         .collect()
 }
 
+/// Write activation scores for all kernels in `store` into `out` in-place.
+/// Resizes `out` to `store.len()` then fills each slot — avoids the per-call
+/// `Vec::from_iter` allocation of `compute_scores`.
+pub fn compute_scores_into(
+    store: &impl KernelStore,
+    x: &[f64],
+    cfg: &KernelConfig,
+    out: &mut Vec<f64>,
+) {
+    debug_assert!(
+        x.iter().all(|v| v.is_finite()),
+        "compute_scores_into: input x contains non-finite values: {x:?}"
+    );
+    out.resize(store.len(), 0.0);
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = if store.is_extinct(i) {
+            0.0
+        } else {
+            match cfg.activation_fn {
+                crate::config::ActivationFn::Gaussian => {
+                    gaussian(x, store.centroid(i), store.sigma(i))
+                }
+                crate::config::ActivationFn::Compact => {
+                    compact(x, store.centroid(i), store.sigma(i), cfg.q)
+                }
+            }
+        };
+    }
+}
+
 /// Add a new kernel centred at x with sigma_0 and the given class label.
 pub fn grow(store: &mut impl KernelStore, x: &[f64], cfg: &KernelConfig, class: Option<u32>) {
     store.push(x, cfg.sigma_0, class);
@@ -204,6 +234,50 @@ mod tests {
         };
         let scores = compute_scores(&store, &[0.0, 0.0], &cfg);
         assert!((scores[0] - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn compute_scores_into_matches_compute_scores() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0, 0.0], 1.0, Some(0));
+        store.push(&[0.0, 1.0], 1.0, Some(1));
+        let cfg = cfg();
+        let expected = compute_scores(&store, &[0.5, 0.5], &cfg);
+        let mut out = Vec::new();
+        compute_scores_into(&store, &[0.5, 0.5], &cfg, &mut out);
+        assert_eq!(out.len(), expected.len());
+        for (a, b) in out.iter().zip(expected.iter()) {
+            assert!((a - b).abs() < 1e-12, "mismatch: {a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn compute_scores_into_reuses_allocation() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0], 1.0, Some(0));
+        store.push(&[1.0], 1.0, Some(0));
+        let cfg = cfg();
+        let mut out = Vec::new();
+        compute_scores_into(&store, &[0.0], &cfg, &mut out);
+        let cap_after_first = out.capacity();
+        compute_scores_into(&store, &[1.0], &cfg, &mut out);
+        assert_eq!(
+            out.capacity(),
+            cap_after_first,
+            "capacity must not grow on second call with same-size store"
+        );
+    }
+
+    #[test]
+    fn compute_scores_into_extinct_zeroed() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0], 1.0, Some(0));
+        store.push(&[0.0], 1.0, Some(0)); // at centroid — would score 1.0 if alive
+        store.mark_extinct(1);
+        let cfg = cfg();
+        let mut out = Vec::new();
+        compute_scores_into(&store, &[0.0], &cfg, &mut out);
+        assert_eq!(out[1], 0.0, "extinct kernel at index 1 must score 0.0");
     }
 
     #[test]

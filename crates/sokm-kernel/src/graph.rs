@@ -68,6 +68,9 @@ pub struct KernelGraph<S: EdgeStore<usize>, K: KernelStore = DefaultKernelStore>
     // On a grow tick, the kernel is added after Step 1.5 — scratch covers
     // kernels.len()-1 for that tick only. The new slot is covered on the next tick.
     pub(crate) prop_scratch: Vec<f64>,
+    #[serde(skip)]
+    #[allow(dead_code)] // used in subsequent perf tasks
+    pub(crate) scores_scratch: Vec<f64>,
     prop_touched: Vec<usize>,
     prop_dirty: Vec<bool>,
     /// Co-activation counts for label inheritance. Transient — not serialised.
@@ -113,6 +116,7 @@ impl<S: EdgeStore<usize>, K: KernelStore + Default> KernelGraph<S, K> {
             edges,
             stm: Stm::new(cfg.stm_capacity),
             prop_scratch: Vec::new(),
+            scores_scratch: Vec::new(),
             prop_touched: Vec::new(),
             prop_dirty: Vec::new(),
             coactivation_counts: std::collections::HashMap::new(),
@@ -137,6 +141,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             edges,
             stm: Stm::new(cfg.stm_capacity),
             prop_scratch: Vec::new(),
+            scores_scratch: Vec::new(),
             prop_touched: Vec::new(),
             prop_dirty: Vec::new(),
             coactivation_counts: std::collections::HashMap::new(),
