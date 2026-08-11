@@ -62,7 +62,7 @@ wave can start when the previous wave is merged.
 | B5 | ✓ DONE — `last_event_time` invariant doc + debug backward-time test | — |
 | B6 | ✓ DONE — CSR+pending disjoint `debug_assert!` + invariant doc + test in `sparse.rs` | — |
 | B7 | ✓ DONE — `p1_kernel`, `label_inherit_threshold`, `CrossSokmConfig::p1` → `Option<T>` | — |
-| B8 | `Send + Sync` bounds on public types | `rust-idioms-sentinel-send-sync.md` |
+| B8 | ✓ DONE — `Send+Sync` supertraits on `Modality`/`GlobalEmotionPolicy` + `assert_impl_all!` on 4 types | — |
 | B9 | `GestaltKernelGraph` with `DecayMode::Skip` test | `test-coverage-gaps.md` §3 |
 | B10 | Non-monotonic `current_tick` test | `test-coverage-gaps.md` §4 |
 
