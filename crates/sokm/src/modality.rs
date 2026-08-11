@@ -58,7 +58,7 @@ impl ModalityReport {
 ///
 /// # Object safety
 /// This trait is object-safe. No generic parameters, no `Self` return types.
-pub trait Modality {
+pub trait Modality: Send + Sync {
     /// Pure scoring — no side effects.
     ///
     /// Returns `(kernel_idx, score)` for all kernels with score > 0.0.

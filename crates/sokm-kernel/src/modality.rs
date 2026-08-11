@@ -33,8 +33,8 @@ where
 
 impl<S, K> Modality for ConfiguredModality<S, K>
 where
-    S: EdgeStore<usize> + Reindex,
-    K: KernelStore,
+    S: EdgeStore<usize> + Reindex + Send + Sync,
+    K: KernelStore + Send + Sync,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
         compute_scores(self.graph.kernels(), x)

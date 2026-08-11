@@ -37,10 +37,10 @@ where
 
 impl<S1, S2, K1, K2> Modality for ConfiguredGestaltModality<S1, S2, K1, K2>
 where
-    S1: EdgeStore<usize> + Reindex,
-    S2: EdgeStore<usize> + Reindex,
-    K1: KernelStore,
-    K2: KernelStore,
+    S1: EdgeStore<usize> + Reindex + Send + Sync,
+    S2: EdgeStore<usize> + Reindex + Send + Sync,
+    K1: KernelStore + Send + Sync,
+    K2: KernelStore + Send + Sync,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
         self.graph.score(x)

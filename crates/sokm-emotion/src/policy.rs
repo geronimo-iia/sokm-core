@@ -1,6 +1,6 @@
 use crate::state::EmotionState;
 
-pub trait GlobalEmotionPolicy {
+pub trait GlobalEmotionPolicy: Send + Sync {
     /// Pre-multiply factor applied to global state before adding activation sum.
     /// [Hoya Eq. 10.6 base: 1.0 — decay is an INFERRED extension for long-running agents]
     fn decay_factor(&self) -> f64;

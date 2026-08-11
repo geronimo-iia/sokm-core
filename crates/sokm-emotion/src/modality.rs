@@ -6,8 +6,8 @@ use crate::policy::GlobalEmotionPolicy;
 
 impl<S, K, P> Modality for EmotionalKernelGraph<S, K, P>
 where
-    S: EdgeStore<usize> + Reindex,
-    K: KernelStore,
+    S: EdgeStore<usize> + Reindex + Send + Sync,
+    K: KernelStore + Send + Sync,
     P: GlobalEmotionPolicy,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
@@ -76,8 +76,8 @@ where
 
 impl<S, K, P> Modality for EmotionalConfiguredModality<S, K, P>
 where
-    S: EdgeStore<usize> + Reindex,
-    K: KernelStore,
+    S: EdgeStore<usize> + Reindex + Send + Sync,
+    K: KernelStore + Send + Sync,
     P: GlobalEmotionPolicy,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
