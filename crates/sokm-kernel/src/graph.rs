@@ -387,8 +387,10 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // Co-activation = direct (scores[i] > 0) OR propagated (prop_scratch[i] > 0).
         // Must run before prop_scratch zero-pass — propagated scores still live here.
         // Runs regardless of DecayMode — DecayMode::Skip suppresses Hebbian edge updates
-        // but does not suppress inheritance. Callers using DecayMode::Skip for bulk import
-        // should expect newly_labelled to fire if unlabelled and labelled kernels co-activate.
+        // but does not suppress inheritance. DecayMode::Freeze returns before reaching this
+        // point (no edge mutation, no inheritance). Callers using DecayMode::Skip for bulk
+        // import should expect newly_labelled to fire if unlabelled and labelled kernels
+        // co-activate.
         let mut newly_labelled: Vec<(usize, u32)> = Vec::new();
         if let Some(threshold) = kernel_cfg.label_inherit_threshold {
             let n = self.kernels.len();
