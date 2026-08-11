@@ -233,6 +233,26 @@ impl ModalNetwork {
     }
 }
 
+/// Error returned by [`ModalNetworkBuilder::build`].
+#[derive(Debug)]
+pub enum NetworkBuildError {
+    CrossEdgeSrcOutOfBounds { src: usize, modality_count: usize },
+    CrossEdgeDstOutOfBounds { dst: usize, modality_count: usize },
+}
+
+impl std::fmt::Display for NetworkBuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CrossEdgeSrcOutOfBounds { src, modality_count } => {
+                write!(f, "cross edge src index {src} out of bounds (modality_count={modality_count})")
+            }
+            Self::CrossEdgeDstOutOfBounds { dst, modality_count } => {
+                write!(f, "cross edge dst index {dst} out of bounds (modality_count={modality_count})")
+            }
+        }
+    }
+}
+
 /// Builder for reconstructing a `ModalNetwork` from independently serialised components.
 pub struct ModalNetworkBuilder {
     network: ModalNetwork,
@@ -283,23 +303,36 @@ impl ModalNetworkBuilder {
     }
 
     /// Restore a previously serialised cross edge store between `src` and `dst`.
-    ///
-    /// # Panics
-    /// Panics if `src` or `dst` is out of bounds.
     pub fn restore_cross(mut self, src: usize, dst: usize, store: CrossEdgeStore) -> Self {
-        assert!(src < self.network.modalities.len(), "src modality index out of bounds");
-        assert!(dst < self.network.modalities.len(), "dst modality index out of bounds");
         self.network.cross.insert((src, dst), store);
         self
     }
 
-    pub fn build(self) -> ModalNetwork {
-        self.network
+    #[must_use = "builder result must be used"]
+    pub fn build(self) -> Result<ModalNetwork, NetworkBuildError> {
+        let count = self.network.modalities.len();
+        for &(src, dst) in self.network.cross.keys() {
+            if src >= count {
+                return Err(NetworkBuildError::CrossEdgeSrcOutOfBounds {
+                    src,
+                    modality_count: count,
+                });
+            }
+            if dst >= count {
+                return Err(NetworkBuildError::CrossEdgeDstOutOfBounds {
+                    dst,
+                    modality_count: count,
+                });
+            }
+        }
+        Ok(self.network)
     }
 
     /// Build and return both the network and its ontology.
-    pub fn build_with_ontology(self) -> (ModalNetwork, NetworkOntology) {
-        (self.network, self.ontology)
+    pub fn build_with_ontology(self) -> Result<(ModalNetwork, NetworkOntology), NetworkBuildError> {
+        let Self { network, ontology } = self;
+        let built = ModalNetworkBuilder { network, ontology: NetworkOntology::default() }.build()?;
+        Ok((built, ontology))
     }
 }
 
@@ -561,21 +594,37 @@ mod tests {
             .add_modality(Box::new(make_modality()))
             .add_modality(Box::new(make_modality()))
             .restore_cross(0, 1, CrossEdgeStore::new())
-            .build();
+            .build()
+            .expect("valid indices");
 
         assert_eq!(net.modality_count(), 2);
         assert_eq!(net.cross_edge_count(0, 1), 0);
     }
 
     #[test]
-    #[should_panic(expected = "out of bounds")]
-    fn builder_restore_cross_out_of_bounds_panics() {
+    fn builder_restore_cross_src_out_of_bounds_returns_err() {
         use crate::cross::CrossEdgeStore;
 
-        ModalNetworkBuilder::new(make_cross_cfg())
+        let result = ModalNetworkBuilder::new(make_cross_cfg())
             .add_modality(Box::new(make_modality()))
-            .restore_cross(0, 99, CrossEdgeStore::new()) // 99 out of bounds
+            .restore_cross(99, 0, CrossEdgeStore::new())
             .build();
+        assert!(result.is_err());
+        let msg = format!("{:?}", result.err().unwrap());
+        assert!(msg.contains("99"), "error should mention the bad index: {msg}");
+    }
+
+    #[test]
+    fn builder_restore_cross_dst_out_of_bounds_returns_err() {
+        use crate::cross::CrossEdgeStore;
+
+        let result = ModalNetworkBuilder::new(make_cross_cfg())
+            .add_modality(Box::new(make_modality()))
+            .restore_cross(0, 99, CrossEdgeStore::new())
+            .build();
+        assert!(result.is_err());
+        let msg = format!("{:?}", result.err().unwrap());
+        assert!(msg.contains("99"), "error should mention the bad index: {msg}");
     }
 
     #[test]
@@ -611,7 +660,8 @@ mod tests {
             .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() })
             .add_modality(Box::new(make_modality()))
             .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
-            .build_with_ontology();
+            .build_with_ontology()
+            .expect("valid build");
         assert_eq!(net.modality_count(), 2);
         assert_eq!(ontology.modality(0).unwrap().name, "audio");
         assert_eq!(ontology.modality(1).unwrap().name, "semantic");

@@ -43,7 +43,8 @@ fn main() {
             input_dim:   Some(2),
             ..Default::default()
         })
-        .build_with_ontology();
+        .build_with_ontology()
+        .expect("valid build");
 
     let audio_idx    = 0usize;
     let semantic_idx = 1usize;
