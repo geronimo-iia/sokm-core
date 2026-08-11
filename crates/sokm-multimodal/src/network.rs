@@ -705,4 +705,33 @@ mod tests {
         assert_eq!(ontology.modality(1).unwrap().name, "semantic");
         assert_eq!(ontology.describe_activation(0, None), "audio/unlabelled");
     }
+
+    // ── compact correctness ───────────────────────────────────────────────
+
+    fn cross_edges_in_bounds(net: &ModalNetwork, idx: usize) -> bool {
+        let kernel_count = net.modalities[idx].kernel_count();
+        for (&(src, dst), cross) in &net.cross {
+            if src == idx {
+                for i in kernel_count..kernel_count + 200 {
+                    if !cross.targets(i).is_empty() {
+                        return false;
+                    }
+                }
+            }
+            if dst == idx {
+                for j in kernel_count..kernel_count + 200 {
+                    if !cross.sources(j).is_empty() {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn compact_cross_edge_indices_remain_valid_after_extinction() {
+        // Placeholder — will be replaced in Task 3.
+        assert!(false, "not implemented yet");
+    }
 }
