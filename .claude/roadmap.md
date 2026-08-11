@@ -65,7 +65,7 @@ wave can start when the previous wave is merged.
 | B8 | ✓ DONE — `Send+Sync` supertraits on `Modality`/`GlobalEmotionPolicy` + `assert_impl_all!` on 4 types | — |
 | B9 | ✓ DONE — dual-graph `DecayMode::Skip` comparison test (`w_skip >= w_apply`) | — |
 | B10 | ✓ DONE — `touch` high-water mark fix + backward-tick extinction safety test | — |
-| B10b | `DecayMode::Freeze` — inference-time read-only tick (breaking: new match arm) | `decay-mode-freeze.md` |
+| B10b | ✓ DONE — `DecayMode::Freeze` — inference-time read-only tick (breaking: new match arm) | `decay-mode-freeze.md` |
 
 **Wave 2 — test coverage (can overlap Wave 1 tail)**
 
@@ -91,7 +91,7 @@ wave can start when the previous wave is merged.
 
 | ID | Item | Doc / ref |
 |----|------|-----------|
-| B20 | `KernelGraph::tick` parameter grouping | `kernel-graph-tick-params.md` |
+| B20 | ✓ DONE — `KernelTickParams` struct, all call sites migrated | — |
 | B21 | Class alignment metadata (`KernelLabel`) | `2026-08-04-class-alignment.md` |
 
 **Wave 5 — storage + scale (requires B14 baseline + B15–B19 merged)**
