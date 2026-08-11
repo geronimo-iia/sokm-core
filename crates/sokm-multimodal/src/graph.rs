@@ -353,6 +353,9 @@ mod tests {
     use crate::cross::CrossStore;
     use sokm_kernel::store::KernelStore;
     use sokm_kernel::{DefaultKernelStore, KernelConfig};
+    use static_assertions::assert_impl_all;
+
+    assert_impl_all!(DefaultGestaltGraph: Send, Sync);
 
     #[test]
     fn gestalt_tick_grows_both_modalities_on_novel_input() {
