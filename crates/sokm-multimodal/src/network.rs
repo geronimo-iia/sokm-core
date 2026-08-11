@@ -738,7 +738,99 @@ mod tests {
 
     #[test]
     fn compact_cross_edge_indices_remain_valid_after_extinction() {
-        // Placeholder — will be replaced in Task 3.
-        assert!(false, "not implemented yet");
+        use sokm_kernel::KernelConfig;
+
+        let kernel_cfg = KernelConfig {
+            p1_kernel: Some(3),
+            sigma_0: 0.5,
+            theta_k: 0.05,
+            ..KernelConfig::default()
+        };
+        let cross_cfg = CrossSokmConfig {
+            require_class_match: false,
+            xi: 0.0,
+            min_weight: 0.0,
+            p1: None,
+            ..CrossSokmConfig::default()
+        };
+        let cfg = GestaltConfig {
+            kernel: kernel_cfg.clone(),
+            cross: cross_cfg.clone(),
+            ..GestaltConfig::default()
+        };
+
+        let make_mod = || -> ConfiguredModality<HashEdgeStore<usize>> {
+            ConfiguredModality::new(
+                HashEdgeStore::new(),
+                cfg.sokm.clone(),
+                cfg.kernel.clone(),
+            )
+        };
+
+        let mut net = ModalNetwork::new(cross_cfg);
+        let a = net.add_modality(Box::new(make_mod()));
+        let b = net.add_modality(Box::new(make_mod()));
+        net.connect(a, b);
+        net.connect(b, a);
+
+        // Phase 1: co-train on [0.5] — grows kernels and cross-edges in both modalities.
+        for t in 0u64..10 {
+            let inputs = [
+                ModalInput { class: Some(1), event_time: t },
+                ModalInput { class: Some(1), event_time: t },
+            ];
+            net.tick(&[&[0.5f64], &[0.5f64]], &inputs);
+        }
+
+        assert!(net.cross_edge_count(a, b) > 0, "expected cross-edges after phase 1");
+
+        // Phase 2: drive modality 0 to [9.0] — old kernels go extinct after p1_kernel=3 ticks.
+        for t in 10u64..26 {
+            let inputs = [
+                ModalInput { class: Some(1), event_time: t },
+                ModalInput { class: Some(1), event_time: t },
+            ];
+            net.tick(&[&[9.0f64], &[0.5f64]], &inputs);
+        }
+
+        // Compact modality 0 — removes extinct kernels (original [0.5] region).
+        net.compact(a);
+
+        assert!(
+            cross_edges_in_bounds(&net, a),
+            "cross-edge indices out of bounds after compact(a)"
+        );
+
+        // compact(b) must be a no-op — modality 1 has no extinct kernels.
+        let count_after_compact_a = net.cross_edge_count(a, b);
+        net.compact(b);
+        assert!(
+            cross_edges_in_bounds(&net, b),
+            "cross-edge indices referencing b out of bounds after compact(b) no-op"
+        );
+        assert_eq!(
+            net.cross_edge_count(a, b),
+            count_after_compact_a,
+            "compact(b) must not drop edges when b has no extinct kernels"
+        );
+
+        // Functional: recall through surviving cross-edges must still work.
+        let recall_result = net.recall(a, &[9.0f64], b);
+        assert!(
+            !recall_result.is_empty(),
+            "expected recall to return results via surviving cross-edges"
+        );
+
+        assert!(
+            net.cross_edge_count(a, b) > 0,
+            "expected surviving cross-edges from new [9.0] region kernels"
+        );
+
+        // Tick must not panic — would panic if cross-edges pointed past kernel bounds.
+        let inputs = [
+            ModalInput { class: Some(1), event_time: 30 },
+            ModalInput { class: Some(1), event_time: 30 },
+        ];
+        net.tick(&[&[9.0f64], &[0.5f64]], &inputs);
     }
 }
