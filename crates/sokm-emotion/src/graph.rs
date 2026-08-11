@@ -29,15 +29,11 @@ pub struct EmotionalTickReport {
 
 /// KernelGraph with per-kernel emotion variables and global emotion state.
 /// [Hoya Eqs. 10.6, 10.7, 10.8; pp. 212–221] \[DIRECT\]
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    feature = "serde",
-    serde(bound(
-        serialize = "S: serde::Serialize, K: serde::Serialize, P: serde::Serialize",
-        deserialize = "S: serde::de::DeserializeOwned, K: serde::de::DeserializeOwned, P: serde::de::DeserializeOwned",
-    ))
-)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "S: serde::Serialize, K: serde::Serialize, P: serde::Serialize",
+    deserialize = "S: serde::de::DeserializeOwned, K: serde::de::DeserializeOwned, P: serde::de::DeserializeOwned",
+))]
 pub struct EmotionalKernelGraph<S, K = DefaultKernelStore, P = IdentityPolicy>
 where
     S: EdgeStore<usize>,
@@ -471,7 +467,6 @@ mod tests {
         assert_eq!(g.emotions.len(), g.kernel_count());
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn emotional_graph_serde_roundtrip() {
         let mut g = TestGraph::new(HashEdgeStore::new(), graph_cfg());
@@ -689,7 +684,6 @@ mod tests {
         assert_eq!(g1.emotion_vars(0), g2.emotion_vars(0));
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn serde_roundtrip_with_decay_policy() {
         let cfg = EmotionalGraphConfig {

@@ -46,7 +46,7 @@ pub trait CrossStore {
 
 /// Directed bipartite edge store (modal1 → modal2), HashMap-backed.
 /// O(1) get/set, O(1) sources lookup via reverse index.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CrossEdgeStore {
     edges: std::collections::HashMap<(usize, usize), (f64, u64)>,
     reverse: std::collections::HashMap<usize, Vec<usize>>,

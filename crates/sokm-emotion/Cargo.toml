@@ -12,14 +12,10 @@ homepage.workspace = true
 sokm-kernel = { workspace = true }
 sokm        = { workspace = true }
 thiserror   = { workspace = true }
+serde       = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
 
 [features]
-simd  = ["sokm-kernel/simd"]
-serde = ["sokm-kernel/serde", "sokm/serde", "dep:serde"]
-
-[dependencies.serde]
-workspace = true
-optional  = true
+simd = ["sokm-kernel/simd"]

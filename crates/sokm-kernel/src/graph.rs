@@ -6,9 +6,8 @@ use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
 
 /// Report from one KernelGraph tick cycle.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct KernelTickReport {
     /// True if a new kernel was added this tick.
     pub grew: bool,
@@ -28,15 +27,11 @@ pub struct KernelTickReport {
     pub scores: Vec<f64>,
 }
 
-#[derive(Clone)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(bound(
-        serialize = "S: serde::Serialize, K: serde::Serialize",
-        deserialize = "S: serde::Deserialize<'de>, K: serde::Deserialize<'de>"
-    ))
-)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "S: serde::Serialize, K: serde::Serialize",
+    deserialize = "S: serde::Deserialize<'de>, K: serde::Deserialize<'de>"
+))]
 /// Convenience wrapper: kernel store + `EdgeStore<usize>` + Stm in one struct.
 ///
 /// # When to use
@@ -77,20 +72,20 @@ pub struct KernelGraph<S: EdgeStore<usize>, K: KernelStore = DefaultKernelStore>
     prop_dirty: Vec<bool>,
     /// Co-activation counts for label inheritance. Transient — not serialised.
     /// Key: (unlabelled_idx, labelled_idx).
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     pub(crate) coactivation_counts: std::collections::HashMap<(usize, usize), u32>,
     /// Flat centroid cache for SIMD scoring: [c0_d0..c0_dD, c1_d0..c1_dD, ...]
     /// Not serialised — rebuilt from kernels on first use after load.
     #[cfg(feature = "simd")]
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     centroids_cache: Vec<f64>,
     /// Per-kernel σ cache, parallel to centroids_cache.
     #[cfg(feature = "simd")]
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     sigmas_cache: Vec<f64>,
     /// False when kernels grew or were compacted since last rebuild.
     #[cfg(feature = "simd")]
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     cache_valid: bool,
 }
 
@@ -1016,7 +1011,6 @@ mod tests {
         let _ = report;
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn kernel_graph_msgpack_roundtrip() {
         use sokm::HashEdgeStore;
@@ -1322,7 +1316,6 @@ mod tests {
         assert!(spread.is_empty());
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn post_serde_roundtrip_tick_works() {
         use sokm::HashEdgeStore;

@@ -1,6 +1,5 @@
 /// Kernel layer configuration. Param names map to Hoya equation references.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelConfig {
     /// Growth threshold ∈ (0,1): add new kernel when max K_i(x) < theta_k. [Hoya Eq 3.8 gate]
     pub theta_k: f64,
@@ -20,7 +19,7 @@ pub struct KernelConfig {
     pub p1_kernel: u64,
     /// Co-activation count for label inheritance. [Hoya §4.3]
     /// u32::MAX = disabled (default).
-    #[cfg_attr(feature = "serde", serde(default = "default_label_inherit_threshold"))]
+    #[serde(default = "default_label_inherit_threshold")]
     pub label_inherit_threshold: u32,
 }
 
@@ -80,7 +79,6 @@ impl KernelConfig {
     }
 }
 
-#[cfg(feature = "serde")]
 fn default_label_inherit_threshold() -> u32 {
     u32::MAX
 }

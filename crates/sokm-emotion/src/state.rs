@@ -1,8 +1,7 @@
 /// Global 2D emotion state. [Hoya pp. 214–215] \[DIRECT\]
 /// E₁: ecstasy ↔ misery — 7 discrete levels ∈ [-3.0, 3.0]
 /// E₂: rage ↔ relief    — 5 discrete levels ∈ [-2.0, 2.0]
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmotionState {
     pub e1: f64,
     pub e2: f64,
@@ -18,8 +17,7 @@ impl Default for EmotionState {
 /// `vars[i]` = `[e_i^1, e_i^2]`: emotion variables for kernel i.
 /// Initialised to [0.0, 0.0] on kernel creation.
 /// [Hoya Eq. 10.8, p. 257] \[DIRECT\]
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EmotionStore {
     vars: Vec<[f64; 2]>,
 }

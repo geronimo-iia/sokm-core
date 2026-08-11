@@ -12,6 +12,7 @@ homepage.workspace = true
 sokm        = { workspace = true }
 sokm-kernel = { workspace = true }
 thiserror   = { workspace = true }
+serde       = { workspace = true }
 
 [dev-dependencies]
 criterion   = { workspace = true }
@@ -24,13 +25,4 @@ harness = false
 
 [features]
 default = []
-serde   = ["dep:serde", "dep:rmp-serde", "sokm-kernel/serde", "sokm/serde"]
 simd    = ["sokm-kernel/simd"]
-
-[dependencies.serde]
-workspace = true
-optional  = true
-
-[dependencies.rmp-serde]
-workspace = true
-optional  = true

@@ -34,14 +34,11 @@ pub(crate) fn canonical<K: Copy + Ord>(a: K, b: K) -> (K, K) {
 }
 
 /// HashMap-backed reference implementation; suitable for tests and small graphs.
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(bound(
-        serialize = "K: serde::Serialize + Eq + std::hash::Hash",
-        deserialize = "K: serde::Deserialize<'de> + Eq + std::hash::Hash + Copy + Ord"
-    ))
-)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "K: serde::Serialize + Eq + std::hash::Hash",
+    deserialize = "K: serde::Deserialize<'de> + Eq + std::hash::Hash + Copy + Ord"
+))]
 pub struct HashEdgeStore<K> {
     weights: HashMap<(K, K), f64>,
     ticks: HashMap<(K, K), u64>,

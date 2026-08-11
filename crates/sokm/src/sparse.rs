@@ -15,8 +15,7 @@ use std::collections::HashMap;
 /// `apply_increments` follows the same rule.
 /// `compact()` merges pending into CSR and clears pending — after compact, pending is empty.
 /// Breaking this invariant causes `get_weight` to double-count (it sums both).
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct SparseEdgeStore {
     num_nodes: usize,
     // CSR: upper-triangle canonical edges

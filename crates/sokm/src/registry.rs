@@ -1,15 +1,13 @@
 use std::collections::HashMap;
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClassEntry {
     pub name: String,
     pub description: Option<String>,
     pub created_tick: u64,
 }
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ClassRegistry {
     entries: HashMap<u32, ClassEntry>,
 }
@@ -70,8 +68,7 @@ impl ClassRegistry {
     }
 }
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ModalityDescriptor {
     pub name: String,
     pub description: Option<String>,
@@ -84,8 +81,7 @@ pub struct ModalityDescriptor {
 /// Index-aligned with the network's modality registration order.
 /// Purely advisory — no algorithm path reads this.
 /// Serialized independently from the network (no serde on `ModalNetwork`).
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct NetworkOntology {
     pub modalities: Vec<ModalityDescriptor>,
     pub classes: ClassRegistry,

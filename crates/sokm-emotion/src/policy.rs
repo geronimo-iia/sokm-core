@@ -10,8 +10,7 @@ pub trait GlobalEmotionPolicy {
 }
 
 /// Exact Hoya base equation: no bounding, no decay. \[DIRECT\]
-#[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct IdentityPolicy;
 
 impl GlobalEmotionPolicy for IdentityPolicy {
@@ -27,8 +26,7 @@ impl GlobalEmotionPolicy for IdentityPolicy {
 /// Clamp E₁ and E₂ to their defined ranges after each update. \[INFERRED\]
 /// Matches Hoya's discrete level structure: E₁ ∈ [-3,3], E₂ ∈ [-2,2].
 /// [Hoya pp. 214–215] [DIRECT for ranges; INFERRED for clamping as bounding rule]
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClampPolicy {
     pub e1_min: f64,
     pub e1_max: f64,
@@ -65,8 +63,7 @@ impl GlobalEmotionPolicy for ClampPolicy {
 /// `decay` valid range `(0, 1]`. `0.0` resets global to activation sum only (prior state wiped).
 /// `> 1.0` amplifies history (usually unintended).
 /// decay ∈ (0, 1]: state *= decay before adding activation sum.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DecayPolicy {
     pub decay: f64,
     pub clamp: ClampPolicy,
