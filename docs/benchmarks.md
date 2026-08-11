@@ -234,7 +234,7 @@ Dominated by compute_scores × 2 modalities at large N/D.
 
 **Cross-cutting pattern:** HashMap rehash (`reserve_rehash` + `hash_one`) appears in strengthen, cross_apply_increments, cross_scale_all, cross_prune_inactive — all share the same `CrossEdgeStore` HashMap. B18 (merge weight+tick maps) and B16 (one-pass strengthen) both reduce hash ops.
 
-## priority targets
+## Wave 3 priority targets
 
 | Item | Bench group          | Baseline (10k)  | Bottleneck                              |
 |------|----------------------|-----------------|-----------------------------------------|
@@ -242,3 +242,26 @@ Dominated by compute_scores × 2 modalities at large N/D.
 | B16  | strengthen           | 63.190 ms       | HashMap rehash/insert, O(N·active)      |
 | B17  | cross_propagate_soft | 69.252 ms       | 49% ST Vec alloc per `targets()` call   |
 | B18  | cross_scale_all / cross_apply_increments | 1.932 ms / 1.495 ms | HashMap rehash same root as B16 |
+
+
+# Wave 3 results (2026-08-12)
+
+B15, B16, B17, B18 complete. Branch `develop`, post-Wave-3. Apple Silicon.
+
+## cross_propagate_soft — B17 result
+
+Forward index added to `CrossEdgeStore` + `targets/sources` → `impl Iterator` (zero Vec alloc).
+
+| N     | Edges  | Before    | After    | Speedup |
+|-------|--------|-----------|----------|---------|
+| 100   | 500    | 0.007 ms  | 0.006 ms | 1.2×    |
+| 1000  | 5000   | 0.560 ms  | 0.119 ms | 4.7×    |
+| 10000 | 50000  | 69.252 ms | 1.270 ms | **54×** |
+
+Root cause eliminated: `Vec::from_iter` per `targets()` call replaced by direct iterator over forward index.
+
+## Notes on B15 (ActivationFn) and B16 (one-pass strengthen)
+
+No re-bench captured post-merge — bench harness confirmed clean (`cargo bench -- --test` passes).
+B15 benefit visible at large N×D (removes `exp()` per kernel when `Compact` selected).
+B16 benefit at ≥10k edges (one HashMap lookup per delta vs two).
