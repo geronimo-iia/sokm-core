@@ -8,9 +8,7 @@
 //!
 //! Run: cargo run -p sokm-multimodal --example ontology
 
-use sokm::{
-    ClassEntry, HashEdgeStore, ModalInput, ModalityDescriptor,
-};
+use sokm::{ClassEntry, HashEdgeStore, ModalInput, ModalityDescriptor};
 use sokm_kernel::{ConfiguredModality, KernelConfig, store::DefaultKernelStore};
 use sokm_multimodal::{CrossSokmConfig, GestaltConfig, ModalNetworkBuilder};
 
@@ -20,7 +18,10 @@ fn make_modality(cfg: &GestaltConfig) -> Mod {
     ConfiguredModality::new(
         HashEdgeStore::new(),
         cfg.sokm.clone(),
-        KernelConfig { label_inherit_threshold: Some(3), ..cfg.kernel.clone() },
+        KernelConfig {
+            label_inherit_threshold: Some(3),
+            ..cfg.kernel.clone()
+        },
     )
 }
 
@@ -31,27 +32,41 @@ fn main() {
     let (mut net, mut ontology) = ModalNetworkBuilder::new(CrossSokmConfig::default())
         .add_modality(Box::new(make_modality(&cfg)))
         .with_descriptor(ModalityDescriptor {
-            name:        "audio".into(),
-            domain:      Some("acoustic".into()),
-            input_dim:   Some(2),
+            name: "audio".into(),
+            domain: Some("acoustic".into()),
+            input_dim: Some(2),
             ..Default::default()
         })
         .add_modality(Box::new(make_modality(&cfg)))
         .with_descriptor(ModalityDescriptor {
-            name:        "semantic".into(),
-            domain:      Some("text".into()),
-            input_dim:   Some(2),
+            name: "semantic".into(),
+            domain: Some("text".into()),
+            input_dim: Some(2),
             ..Default::default()
         })
         .build_with_ontology()
         .expect("valid build");
 
-    let audio_idx    = 0usize;
+    let audio_idx = 0usize;
     let semantic_idx = 1usize;
 
     // Register classes
-    ontology.classes.register(1, ClassEntry { name: "bark".into(),  description: None, created_tick: 0 });
-    ontology.classes.register(2, ClassEntry { name: "topic".into(), description: None, created_tick: 0 });
+    ontology.classes.register(
+        1,
+        ClassEntry {
+            name: "bark".into(),
+            description: None,
+            created_tick: 0,
+        },
+    );
+    ontology.classes.register(
+        2,
+        ClassEntry {
+            name: "topic".into(),
+            description: None,
+            created_tick: 0,
+        },
+    );
 
     println!("=== Modality ontology ===");
     for (idx, desc) in ontology.iter() {
@@ -68,8 +83,14 @@ fn main() {
     net.tick(
         &[&[0.0, 0.0], &[0.0, 0.0]],
         &[
-            ModalInput { class: None, event_time: 0 },
-            ModalInput { class: None, event_time: 0 },
+            ModalInput {
+                class: None,
+                event_time: 0,
+            },
+            ModalInput {
+                class: None,
+                event_time: 0,
+            },
         ],
     );
 
@@ -77,8 +98,14 @@ fn main() {
     net.tick(
         &[&[2.0, 0.0], &[2.0, 0.0]],
         &[
-            ModalInput { class: Some(1), event_time: 1 },
-            ModalInput { class: Some(2), event_time: 1 },
+            ModalInput {
+                class: Some(1),
+                event_time: 1,
+            },
+            ModalInput {
+                class: Some(2),
+                event_time: 1,
+            },
         ],
     );
 
@@ -88,8 +115,14 @@ fn main() {
         let report = net.tick(
             &[&[1.0, 0.0], &[1.0, 0.0]],
             &[
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(2), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(2),
+                    event_time: t,
+                },
             ],
         );
         if !report.newly_labelled.is_empty() {
@@ -98,13 +131,16 @@ fn main() {
                 println!("tick {t}: modal={modal_idx} kernel={kernel_idx} → {label}");
             }
         }
-        println!("  tick {t}: cross_strengthened={}", report.cross_strengthened);
+        println!(
+            "  tick {t}: cross_strengthened={}",
+            report.cross_strengthened
+        );
     }
 
     // ── describe_activation examples ──────────────────────────────────────────
     println!("\n=== describe_activation ===");
-    println!("  {}", ontology.describe_activation(audio_idx,    Some(1)));  // audio/bark
-    println!("  {}", ontology.describe_activation(semantic_idx, Some(2)));  // semantic/topic
-    println!("  {}", ontology.describe_activation(audio_idx,    None));     // audio/unlabelled
-    println!("  {}", ontology.describe_activation(99,           Some(1)));  // unknown_99/bark
+    println!("  {}", ontology.describe_activation(audio_idx, Some(1))); // audio/bark
+    println!("  {}", ontology.describe_activation(semantic_idx, Some(2))); // semantic/topic
+    println!("  {}", ontology.describe_activation(audio_idx, None)); // audio/unlabelled
+    println!("  {}", ontology.describe_activation(99, Some(1))); // unknown_99/bark
 }

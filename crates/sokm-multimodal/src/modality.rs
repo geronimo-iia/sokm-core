@@ -47,9 +47,13 @@ where
     }
 
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
-        let report = self
-            .graph
-            .tick(x, input.class, input.event_time, &self.cfg, DecayMode::Apply);
+        let report = self.graph.tick(
+            x,
+            input.class,
+            input.event_time,
+            &self.cfg,
+            DecayMode::Apply,
+        );
         let offset = self.graph.kernel_count_modal1();
         let mut activated: Vec<(usize, Option<u32>)> = report
             .modal1
@@ -70,7 +74,11 @@ where
         );
         let mut newly_labelled = report.modal1.newly_labelled;
         newly_labelled.extend(
-            report.modal2.newly_labelled.iter().map(|&(idx, class)| (idx + offset, class))
+            report
+                .modal2
+                .newly_labelled
+                .iter()
+                .map(|&(idx, class)| (idx + offset, class)),
         );
         ModalityReport::new(
             activated,

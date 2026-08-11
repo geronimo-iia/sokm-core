@@ -200,7 +200,10 @@ mod tests {
     #[test]
     fn emotional_graph_config_validate_delegates_to_sokm() {
         let cfg = EmotionalGraphConfig {
-            sokm: sokm::SokmConfig { xi: -1.0, ..sokm::SokmConfig::default() },
+            sokm: sokm::SokmConfig {
+                xi: -1.0,
+                ..sokm::SokmConfig::default()
+            },
             ..EmotionalGraphConfig::default()
         };
         assert!(matches!(cfg.validate(), Err(EmotionConfigError::Sokm(_))));
@@ -209,7 +212,10 @@ mod tests {
     #[test]
     fn emotional_graph_config_validate_delegates_to_kernel() {
         let cfg = EmotionalGraphConfig {
-            kernel: sokm_kernel::KernelConfig { sigma_0: -1.0, ..sokm_kernel::KernelConfig::default() },
+            kernel: sokm_kernel::KernelConfig {
+                sigma_0: -1.0,
+                ..sokm_kernel::KernelConfig::default()
+            },
             ..EmotionalGraphConfig::default()
         };
         assert!(matches!(cfg.validate(), Err(EmotionConfigError::Kernel(_))));

@@ -6,8 +6,7 @@ use crate::store::EdgeStore;
 
 /// Outcome of one sokm tick cycle.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SokmReport {
     /// Total live edge count after decay.
     pub edges_alive: usize,

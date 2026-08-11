@@ -47,7 +47,13 @@ impl ModalityReport {
         newly_labelled: Vec<(usize, u32)>,
         event_time: u64,
     ) -> Self {
-        Self { activated, grew, newly_extinct, newly_labelled, event_time }
+        Self {
+            activated,
+            grew,
+            newly_extinct,
+            newly_labelled,
+            event_time,
+        }
     }
 }
 

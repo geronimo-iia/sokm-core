@@ -5,7 +5,9 @@ use crate::cross::{
 };
 use sokm::{DecayMode, EdgeStore, HashEdgeStore, Reindex};
 use sokm_kernel::growth::compute_scores;
-use sokm_kernel::{DefaultKernelStore, KernelGraph, KernelStore, KernelTickParams, KernelTickReport};
+use sokm_kernel::{
+    DefaultKernelStore, KernelGraph, KernelStore, KernelTickParams, KernelTickReport,
+};
 
 /// Per-tick summary of a [`GestaltKernelGraph::tick`] invocation.
 ///
@@ -54,8 +56,8 @@ where
     pub(crate) modal1: KernelGraph<S1, K1>,
     pub(crate) modal2: KernelGraph<S2, K2>,
     pub(crate) cross: CrossEdgeStore,
-    pub(crate) dim1: usize,  // invariant: == centroid dimension of every modal1 kernel
-    pub(crate) dim2: usize,  // invariant: == centroid dimension of every modal2 kernel
+    pub(crate) dim1: usize, // invariant: == centroid dimension of every modal1 kernel
+    pub(crate) dim2: usize, // invariant: == centroid dimension of every modal2 kernel
     #[serde(skip)]
     last_tick: u64,
 }
@@ -147,7 +149,8 @@ where
         let r1 = self.modal1.tick(x1, class, &params);
         let r2 = self.modal2.tick(x2, class, &params);
 
-        let mut activated1: Vec<(usize, Option<u32>)> = r1.scores
+        let mut activated1: Vec<(usize, Option<u32>)> = r1
+            .scores
             .iter()
             .enumerate()
             .filter(|&(_, &s)| s > 0.0)
@@ -158,7 +161,8 @@ where
             activated1.push((k, self.modal1.kernels().class_opt(k)));
         }
 
-        let mut activated2: Vec<(usize, Option<u32>)> = r2.scores
+        let mut activated2: Vec<(usize, Option<u32>)> = r2
+            .scores
             .iter()
             .enumerate()
             .filter(|&(_, &s)| s > 0.0)
@@ -738,16 +742,14 @@ mod tests {
     #[test]
     fn gestalt_tick_report_newly_labelled_scoped_per_modality() {
         let cfg = GestaltConfig {
-            kernel: KernelConfig { label_inherit_threshold: Some(2), ..KernelConfig::default() },
+            kernel: KernelConfig {
+                label_inherit_threshold: Some(2),
+                ..KernelConfig::default()
+            },
             ..GestaltConfig::default()
         };
-        let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(
-            HashEdgeStore::new(),
-            HashEdgeStore::new(),
-            2,
-            2,
-            &cfg,
-        );
+        let mut g: DefaultGestaltGraph =
+            GestaltKernelGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), 2, 2, &cfg);
         // Seed: unlabelled at [0,0,0,0] (both modalities), labelled at [2,0,2,0]
         g.tick(&[0.0, 0.0, 0.0, 0.0], None, 0, &cfg, DecayMode::Apply);
         g.tick(&[2.0, 0.0, 2.0, 0.0], Some(1), 1, &cfg, DecayMode::Apply);
