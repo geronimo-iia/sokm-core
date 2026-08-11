@@ -15,9 +15,10 @@ thiserror   = { workspace = true }
 serde       = { workspace = true }
 
 [dev-dependencies]
-criterion   = { workspace = true }
-serde_json  = { workspace = true }
-rmp-serde   = { workspace = true }
+criterion          = { workspace = true }
+serde_json         = { workspace = true }
+rmp-serde          = { workspace = true }
+static_assertions  = { workspace = true }
 
 [[bench]]
 name    = "gestalt"
