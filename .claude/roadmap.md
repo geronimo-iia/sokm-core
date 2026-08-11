@@ -58,7 +58,7 @@ wave can start when the previous wave is merged.
 | B1 | ✓ DONE — Redundant `compute_scores` already fixed (r1.scores used directly) | — |
 | B2 | ✓ DONE — `dim1`/`dim2` → `pub(crate)` + accessors added, invariant comment fixed | — |
 | B3 | ✓ DONE — `build() -> Result<ModalNetwork, NetworkBuildError>`, typed error, #[must_use] | — |
-| B4 | `p1_kernel: 0` validation | `p1-kernel-zero-behavior.md` |
+| B4 | ✓ DONE — `InvalidP1Kernel` variant + guard + test in `config.rs` | — |
 | B5 | `ModalNetwork` timestamp monotonicity | `modal-network-timestamp-monotonicity.md` |
 | B6 | `SparseEdgeStore::get_weight` `debug_assert!` | `sparse-edge-store-invariant.md` |
 | B7 | Sentinel values → `Option<T>` (disables sentinels) | `rust-idioms-sentinel-send-sync.md` |
