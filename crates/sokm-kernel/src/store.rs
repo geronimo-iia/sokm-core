@@ -57,8 +57,7 @@ pub trait KernelStore {
 }
 
 /// Default backend — wraps `Vec<KernelUnit>`.
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct DefaultKernelStore {
     kernels: Vec<KernelUnit>,
 }
@@ -239,7 +238,6 @@ mod tests {
         assert_eq!(store.last_activated(0), 20);
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn default_store_msgpack_roundtrip() {
         let mut store = DefaultKernelStore::new();

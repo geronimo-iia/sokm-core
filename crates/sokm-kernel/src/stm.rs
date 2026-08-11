@@ -4,8 +4,7 @@ use crate::store::KernelStore;
 ///
 /// Holds indices into a kernel store. When at capacity, evicts
 /// the kernel with the lowest excitation count (ε_i). [Hoya p.164]
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Stm {
     capacity: usize,
     indices: Vec<usize>,

@@ -1,6 +1,5 @@
 /// Hoya kernel unit KF = {c_i, σ_i, η_i, ε_i}. [Hoya §3]
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelUnit {
     /// Centroid c_i ∈ ℝ^d.
     pub centroid: Vec<f64>,

@@ -1,7 +1,6 @@
 /// Combined configuration for GestaltKernelGraph — bundles all three config layers.
 /// Both modalities share the same SokmConfig and KernelConfig, matching Hoya's symmetric treatment.
-#[derive(Debug, Clone, PartialEq, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct GestaltConfig {
     pub sokm: sokm::SokmConfig,
     pub kernel: sokm_kernel::KernelConfig,
@@ -20,8 +19,7 @@ impl GestaltConfig {
 
 /// Hebbian parameters for cross-modal edges. Independent of intra-modal SokmConfig.
 /// \[Hoya pp. 60–79; same three-rule Hebbian update as intra-modal\] \[INFERRED\]
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CrossSokmConfig {
     /// Propagation attenuation factor γ ∈ (0,1]. [Hoya Eq. 4.3]
     pub gamma: f64,

@@ -29,9 +29,8 @@ use sokm_kernel::{DefaultKernelStore, KernelGraph, KernelStore, KernelTickParams
 ///     println!("modal2 kernel {kernel_idx} → class {class}");
 /// }
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GestaltTickReport {
     pub modal1: KernelTickReport,
     pub modal2: KernelTickReport,
@@ -40,14 +39,11 @@ pub struct GestaltTickReport {
     pub cross_pruned: usize,
 }
 
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(bound(
-        serialize = "S1: serde::Serialize, S2: serde::Serialize, K1: serde::Serialize, K2: serde::Serialize",
-        deserialize = "S1: serde::Deserialize<'de>, S2: serde::Deserialize<'de>, K1: serde::Deserialize<'de>, K2: serde::Deserialize<'de>"
-    ))
-)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "S1: serde::Serialize, S2: serde::Serialize, K1: serde::Serialize, K2: serde::Serialize",
+    deserialize = "S1: serde::Deserialize<'de>, S2: serde::Deserialize<'de>, K1: serde::Deserialize<'de>, K2: serde::Deserialize<'de>"
+))]
 pub struct GestaltKernelGraph<S1, S2, K1 = DefaultKernelStore, K2 = DefaultKernelStore>
 where
     S1: EdgeStore<usize>,
@@ -60,7 +56,7 @@ where
     pub(crate) cross: CrossEdgeStore,
     pub(crate) dim1: usize,  // invariant: == centroid dimension of every modal1 kernel
     pub(crate) dim2: usize,  // invariant: == centroid dimension of every modal2 kernel
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     last_tick: u64,
 }
 
@@ -784,7 +780,6 @@ mod tests {
         assert_eq!(g1.cross_edge_count(), g2.cross_edge_count());
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn serde_roundtrip_and_tick() {
         let cfg = GestaltConfig::default();

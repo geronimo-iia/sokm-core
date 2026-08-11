@@ -1,7 +1,6 @@
 use crate::state::EmotionState;
 
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmotionConfig {
     /// Blend rate for per-kernel emotion variable update. [Hoya Eq. 10.8] \[DIRECT\]
     /// e_i^j(n+1) = e_i^j(n) + lambda_e × (e_target − e_i^j(n))
@@ -62,8 +61,7 @@ impl EmotionConfig {
 
 /// Bundled config for EmotionalKernelGraph::tick.
 /// Combines the three configs previously passed as separate arguments.
-#[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct EmotionalGraphConfig {
     pub sokm: sokm::SokmConfig,
     pub kernel: sokm_kernel::KernelConfig,

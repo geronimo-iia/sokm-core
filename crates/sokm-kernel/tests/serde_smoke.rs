@@ -1,4 +1,3 @@
-#[cfg(feature = "serde")]
 #[test]
 fn kernel_config_serde_roundtrip() {
     use sokm_kernel::KernelConfig;
@@ -8,7 +7,6 @@ fn kernel_config_serde_roundtrip() {
     assert_eq!(cfg, back);
 }
 
-#[cfg(feature = "serde")]
 #[test]
 fn kernel_unit_serde_roundtrip() {
     use sokm_kernel::KernelUnit;
