@@ -65,6 +65,7 @@ wave can start when the previous wave is merged.
 | B8 | ✓ DONE — `Send+Sync` supertraits on `Modality`/`GlobalEmotionPolicy` + `assert_impl_all!` on 4 types | — |
 | B9 | ✓ DONE — dual-graph `DecayMode::Skip` comparison test (`w_skip >= w_apply`) | — |
 | B10 | ✓ DONE — `touch` high-water mark fix + backward-tick extinction safety test | — |
+| B10b | `DecayMode::Freeze` — inference-time read-only tick (breaking: new match arm) | `decay-mode-freeze.md` |
 
 **Wave 2 — test coverage (can overlap Wave 1 tail)**
 
