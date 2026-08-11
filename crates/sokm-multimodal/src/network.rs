@@ -38,6 +38,14 @@ pub struct ModalNetwork {
     modalities: Vec<Box<dyn Modality>>,
     cross: HashMap<(usize, usize), CrossEdgeStore>,
     cross_cfg: CrossSokmConfig,
+    /// Per-modality high-water mark for `event_time`.
+    ///
+    /// `tick()` asserts (debug builds only) that each call's `event_time` is
+    /// ≥ the previous value. Backward time is not a hard error because wall-clock
+    /// sources can briefly regress on NTP adjustments, but it silently breaks
+    /// `prune_inactive` — edges may be pruned too early or retained past expiry.
+    /// After a `ModalNetworkBuilder` rebuild, this resets to 0; the first tick
+    /// after rebuild always passes.
     last_event_time: Vec<u64>,
 }
 
