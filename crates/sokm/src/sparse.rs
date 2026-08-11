@@ -110,6 +110,15 @@ impl SparseEdgeStore {
     }
 
     /// Merge pending into CSR, rebuild index, drop dead slots.
+    ///
+    /// **Pending contract:** any edges in `pending` at call time are flushed into
+    /// CSR — new keys are inserted, existing keys accumulate (weight added). After
+    /// `compact()` returns, `pending` is always empty and `dead_count` is 0.
+    ///
+    /// Note: the accumulation branch (same key in both CSR and pending) is
+    /// unreachable via the public API because `set_weight` and `apply_increments`
+    /// maintain the disjoint invariant. It is exercised only internally by
+    /// `reindex()`, which clears `csr_index` before calling `compact()`.
     pub fn compact(&mut self) {
         // Collect all live edges: CSR non-dead + pending
         let mut all: HashMap<(usize, usize), f64> = HashMap::new();
@@ -771,5 +780,35 @@ mod tests {
         // scale_all zeroes weights but doesn't remove entries from CSR
         // edge_count counts only v > 0.0, so should be 0
         assert_eq!(s.edge_count(), 0);
+    }
+
+    #[test]
+    fn compact_flushes_pending_into_csr() {
+        let mut s = SparseEdgeStore::new(4);
+
+        // (0,1) into CSR
+        s.set_weight(0, 1, 0.5);
+        s.compact();
+        assert_eq!(s.pending_count(), 0);
+
+        // (2,3) is a new key — apply_increments routes to pending
+        s.apply_increments(&[(2, 3, 0.3)]);
+        assert_eq!(s.pending_count(), 1);
+
+        // (0,1) already in csr_index — apply_increments routes to CSR, pending stays at 1
+        s.apply_increments(&[(0, 1, 0.2)]);
+        assert_eq!(s.pending_count(), 1);
+
+        // Pre-compact: (0,1)=0.7 in CSR, (2,3)=0.3 in pending
+        assert!((s.get_weight(0, 1) - 0.7).abs() < 1e-10);
+        assert!((s.get_weight(2, 3) - 0.3).abs() < 1e-10);
+
+        s.compact();
+
+        // Post-compact: pending flushed, both edges in CSR, weights preserved
+        assert_eq!(s.pending_count(), 0);
+        assert_eq!(s.edge_count(), 2);
+        assert!((s.get_weight(0, 1) - 0.7).abs() < 1e-10);
+        assert!((s.get_weight(2, 3) - 0.3).abs() < 1e-10);
     }
 }
