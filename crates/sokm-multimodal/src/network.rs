@@ -253,6 +253,8 @@ impl std::fmt::Display for NetworkBuildError {
     }
 }
 
+impl std::error::Error for NetworkBuildError {}
+
 /// Builder for reconstructing a `ModalNetwork` from independently serialised components.
 pub struct ModalNetworkBuilder {
     network: ModalNetwork,
@@ -610,7 +612,7 @@ mod tests {
             .restore_cross(99, 0, CrossEdgeStore::new())
             .build();
         assert!(result.is_err());
-        let msg = format!("{:?}", result.err().unwrap());
+        let msg = format!("{}", result.err().unwrap());
         assert!(msg.contains("99"), "error should mention the bad index: {msg}");
     }
 
@@ -623,7 +625,7 @@ mod tests {
             .restore_cross(0, 99, CrossEdgeStore::new())
             .build();
         assert!(result.is_err());
-        let msg = format!("{:?}", result.err().unwrap());
+        let msg = format!("{}", result.err().unwrap());
         assert!(msg.contains("99"), "error should mention the bad index: {msg}");
     }
 
