@@ -63,8 +63,8 @@ wave can start when the previous wave is merged.
 | B6 | ✓ DONE — CSR+pending disjoint `debug_assert!` + invariant doc + test in `sparse.rs` | — |
 | B7 | ✓ DONE — `p1_kernel`, `label_inherit_threshold`, `CrossSokmConfig::p1` → `Option<T>` | — |
 | B8 | ✓ DONE — `Send+Sync` supertraits on `Modality`/`GlobalEmotionPolicy` + `assert_impl_all!` on 4 types | — |
-| B9 | `GestaltKernelGraph` with `DecayMode::Skip` test | `test-coverage-gaps.md` §3 |
-| B10 | Non-monotonic `current_tick` test | `test-coverage-gaps.md` §4 |
+| B9 | ✓ DONE — dual-graph `DecayMode::Skip` comparison test (`w_skip >= w_apply`) | — |
+| B10 | ✓ DONE — `touch` high-water mark fix + backward-tick extinction safety test | — |
 
 **Wave 2 — test coverage (can overlap Wave 1 tail)**
 
