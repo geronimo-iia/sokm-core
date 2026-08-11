@@ -34,8 +34,9 @@ pub struct CrossSokmConfig {
     /// Decay factor ξ per tick. [Hoya Eq. 4.1]
     pub xi: f64,
     /// Inactivity extinction period for cross-modal edges, in ticks. [Hoya Rule 3]
-    /// Default: u64::MAX — disabled.
-    pub p1: u64,
+    /// `None` = disabled (default). `Some(n)` = prune after n ticks inactive.
+    #[serde(default)]
+    pub p1: Option<u64>,
     /// Require matching class labels for cross-modal strengthening.
     /// Default: true — co-occurrence alone does not strengthen.
     /// When false: any two labelled kernels strengthen regardless of class.
@@ -97,7 +98,7 @@ impl Default for CrossSokmConfig {
             w_max: 1.0,
             min_weight: 0.001,
             xi: 0.01,
-            p1: u64::MAX,
+            p1: None,
             require_class_match: true,
         }
     }

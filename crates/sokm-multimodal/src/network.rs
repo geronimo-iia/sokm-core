@@ -167,7 +167,11 @@ impl ModalNetwork {
             cross.scale_all(decay_factor);
 
             let pruned_w = cross.prune_below(self.cross_cfg.min_weight);
-            let pruned_i = cross.prune_inactive(t, self.cross_cfg.p1);
+            let pruned_i = if let Some(p1) = self.cross_cfg.p1 {
+                cross.prune_inactive(t, p1)
+            } else {
+                0
+            };
             total_pruned += pruned_w + pruned_i;
         }
 

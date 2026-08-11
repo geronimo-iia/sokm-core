@@ -180,7 +180,11 @@ where
         self.cross.scale_all(cross_decay_factor);
 
         let pruned_weight = self.cross.prune_below(cfg.cross.min_weight);
-        let pruned_inactive = self.cross.prune_inactive(current_tick, cfg.cross.p1);
+        let pruned_inactive = if let Some(p1) = cfg.cross.p1 {
+            self.cross.prune_inactive(current_tick, p1)
+        } else {
+            0
+        };
 
         GestaltTickReport {
             modal1: r1,
@@ -569,7 +573,7 @@ mod tests {
             cross: CrossSokmConfig {
                 min_weight: 0.0,
                 xi: 0.0,
-                p1: u64::MAX,
+                p1: None,
                 ..CrossSokmConfig::default()
             },
             ..GestaltConfig::default()
@@ -665,7 +669,7 @@ mod tests {
         k2.push(&[0.0, 1.0], 1.0, Some(2));
         let cfg = GestaltConfig {
             cross: CrossSokmConfig {
-                p1: 2,
+                p1: Some(2),
                 xi: 0.0,
                 min_weight: 0.0,
                 require_class_match: true,
