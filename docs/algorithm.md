@@ -121,9 +121,9 @@ Order per Hoya Step 2.1:
 8. Filter `direct_activated` to same-class pairs → `sokm::tick` (decay + strengthen + prune)
 9. Label inheritance pass [Hoya §4.3]: unlabelled kernels co-activated with a labelled kernel
    increment a coactivation counter; when counter reaches `label_inherit_threshold` the
-   unlabelled kernel inherits the label. Disabled by default (`label_inherit_threshold = u32::MAX`).
+   unlabelled kernel inherits the label. Disabled by default (`label_inherit_threshold = None`).
 10. Kernel extinction [Hoya Rule 3]: kernels inactive for more than `p1_kernel` ticks are
-    marked extinct and score 0.0 on all future ticks. Disabled by default (`p1_kernel = u64::MAX`).
+    marked extinct and score 0.0 on all future ticks. Disabled by default (`p1_kernel = None`).
 
 `fired` and `direct_activated` both derive from `scores` — gaussian computed once, not twice.
 
@@ -148,18 +148,18 @@ o_STM[i] = λ · c_k[i] + (1 − λ) · x[i]
 | STM blend | λ | 0.7 | `KernelConfig` |
 | Compact ratio | q | **2.67** | `KernelConfig` — Hoya's only concrete constant |
 | STM capacity | N_{s,max} | 16 | `KernelConfig` |
-| Label inherit threshold | — | u32::MAX (disabled) | `KernelConfig` |
-| Kernel inactivity extinction | p1_kernel | u64::MAX (disabled) | `KernelConfig` |
+| Label inherit threshold | — | `None` (disabled) | `KernelConfig` |
+| Kernel inactivity extinction | p1_kernel | `None` (disabled) | `KernelConfig` |
 
-**p1_kernel guidance:** Disabling extinction (`u64::MAX`) is safe only when the
+**p1_kernel guidance:** Disabling extinction (`None`) is safe only when the
 input distribution is known to be finite and bounded — kernel count then converges
-naturally. On open-ended streams, disable causes unbounded kernel growth. Recommended
-ranges: `p1_kernel = 10_000` (conservative, full approximation quality); `p1_kernel
-= 500` (aggressive, lower memory, risk of re-insertion on recurring patterns).
+naturally. On open-ended streams, `None` causes unbounded kernel growth. Recommended
+ranges: `p1_kernel = Some(10_000)` (conservative, full approximation quality);
+`p1_kernel = Some(500)` (aggressive, lower memory, risk of re-insertion on recurring patterns).
 See `docs/theory.md` for the theoretical basis.
 | Decay constant | ξ | 0.01 | `SokmConfig` |
 | Propagation attenuation | γ | 0.9 | `SokmConfig` |
-| Edge inactivity extinction | p1 | u64::MAX (disabled) | `SokmConfig` |
+| Edge inactivity extinction | p1 | `None` (disabled) | `SokmConfig` |
 | Initial link weight | w_init | 0.1 | `SokmConfig` |
 | Link weight ceiling | w_max | 1.0 | `SokmConfig` |
 | Strengthen increment | δ | 0.05 | `SokmConfig` |
