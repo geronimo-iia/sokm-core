@@ -83,7 +83,7 @@ fn train_and_measure(patterns: &[Vec<f64>], sigma: f64, theta_k: f64) -> f64 {
         return 1.0;
     }
     let correct: usize = patterns.iter().map(|x| {
-        let scores = compute_scores(graph.kernels(), x);
+        let scores = compute_scores(graph.kernels(), x, &kernel_cfg);
         let best = scores
             .iter()
             .enumerate()

@@ -195,7 +195,7 @@ fn bench_compute_scores(c: &mut Criterion) {
             let store = make_kernels(n, d);
             let x: Vec<f64> = (0..d).map(|i| i as f64 * 0.001).collect();
             group.bench_function(format!("{n}x{d}"), |b| {
-                b.iter(|| compute_scores(black_box(&store), black_box(&x)))
+                b.iter(|| compute_scores(black_box(&store), black_box(&x), &sokm_kernel::KernelConfig::default()))
             });
         }
     }

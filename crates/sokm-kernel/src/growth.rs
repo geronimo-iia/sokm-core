@@ -1,11 +1,11 @@
-use crate::activation::gaussian;
+use crate::activation::{compact, gaussian};
 use crate::config::KernelConfig;
 use crate::store::KernelStore;
 
-/// Maximum direct gaussian activation over all kernels for input x.
+/// Maximum direct activation over all kernels for input x.
 /// Returns 0.0 when kernel set is empty. Extinct kernels contribute 0.
-pub fn max_activation(store: &impl KernelStore, x: &[f64]) -> f64 {
-    compute_scores(store, x).iter().cloned().fold(0.0, f64::max)
+pub fn max_activation(store: &impl KernelStore, x: &[f64], cfg: &KernelConfig) -> f64 {
+    compute_scores(store, x, cfg).iter().cloned().fold(0.0, f64::max)
 }
 
 /// Direct-activation-only growth check: max_i K_i(x) < theta_k. [Hoya Eq 3.8 gate]
@@ -13,17 +13,16 @@ pub fn max_activation(store: &impl KernelStore, x: &[f64]) -> f64 {
 /// Use when no edge store is available (e.g. ECS systems without KernelGraph).
 /// KernelGraph::tick uses the full Hoya growth check (direct + propagated) internally.
 pub fn should_grow_direct(store: &impl KernelStore, x: &[f64], cfg: &KernelConfig) -> bool {
-    (0..store.len()).all(|i| {
-        store.is_extinct(i) || gaussian(x, store.centroid(i), store.sigma(i)) < cfg.theta_k
-    })
+    compute_scores(store, x, cfg)
+        .iter()
+        .enumerate()
+        .all(|(i, &s)| store.is_extinct(i) || s < cfg.theta_k)
 }
 
-/// Gaussian activation scores for all kernels in `store` against input `x`.
+/// Activation scores for all kernels in `store` against input `x`.
 /// Returns `Vec<f64>` of length `store.len()`, index i = K_i(x).
-///
-/// Hardcodes `gaussian` — update when KernelGraph exposes activation fn selection
-/// (SIMD path, v0.4+).
-pub fn compute_scores(store: &impl KernelStore, x: &[f64]) -> Vec<f64> {
+/// Activation function selected via `cfg.activation_fn`.
+pub fn compute_scores(store: &impl KernelStore, x: &[f64], cfg: &KernelConfig) -> Vec<f64> {
     debug_assert!(
         x.iter().all(|v| v.is_finite()),
         "compute_scores: input x contains non-finite values: {x:?}"
@@ -33,7 +32,14 @@ pub fn compute_scores(store: &impl KernelStore, x: &[f64]) -> Vec<f64> {
             if store.is_extinct(i) {
                 0.0
             } else {
-                gaussian(x, store.centroid(i), store.sigma(i))
+                match cfg.activation_fn {
+                    crate::config::ActivationFn::Gaussian => {
+                        gaussian(x, store.centroid(i), store.sigma(i))
+                    }
+                    crate::config::ActivationFn::Compact => {
+                        compact(x, store.centroid(i), store.sigma(i), cfg.q)
+                    }
+                }
             }
         })
         .collect()
@@ -57,14 +63,14 @@ mod tests {
     #[test]
     fn max_activation_empty_kernels_returns_zero() {
         let store = DefaultKernelStore::new();
-        assert_eq!(max_activation(&store, &[1.0, 2.0]), 0.0);
+        assert_eq!(max_activation(&store, &[1.0, 2.0], &cfg()), 0.0);
     }
 
     #[test]
     fn max_activation_at_centroid_returns_one() {
         let mut store = DefaultKernelStore::new();
         store.push(&[1.0, 2.0], 1.0, Some(0));
-        let score = max_activation(&store, &[1.0, 2.0]);
+        let score = max_activation(&store, &[1.0, 2.0], &cfg());
         assert!((score - 1.0).abs() < 1e-10);
     }
 
@@ -73,7 +79,7 @@ mod tests {
         let mut store = DefaultKernelStore::new();
         store.push(&[0.0], 1.0, Some(0));
         store.push(&[5.0], 1.0, Some(0));
-        let score = max_activation(&store, &[5.0]);
+        let score = max_activation(&store, &[5.0], &cfg());
         assert!((score - 1.0).abs() < 1e-10); // exact match with kernel 1
     }
 
@@ -124,7 +130,7 @@ mod tests {
         let mut store = DefaultKernelStore::new();
         store.push(&[0.0], 1.0, Some(0)); // at centroid → score = 1.0 normally
         store.mark_extinct(0);
-        let scores = compute_scores(&store, &[0.0]);
+        let scores = compute_scores(&store, &[0.0], &cfg());
         assert_eq!(scores[0], 0.0);
     }
 
@@ -155,7 +161,7 @@ mod tests {
         store.push(&[1.0], 1.0, Some(0));
         store.mark_extinct(0);
         store.mark_extinct(1);
-        assert_eq!(max_activation(&store, &[0.0]), 0.0);
+        assert_eq!(max_activation(&store, &[0.0], &cfg()), 0.0);
     }
 
     #[test]
@@ -174,7 +180,7 @@ mod tests {
     fn compute_scores_panics_on_nan_input() {
         let mut store = DefaultKernelStore::new();
         store.push(&[1.0, 2.0], 1.0, Some(0));
-        compute_scores(&store, &[f64::NAN, 1.0]);
+        compute_scores(&store, &[f64::NAN, 1.0], &cfg());
     }
 
     #[test]
@@ -183,7 +189,34 @@ mod tests {
         store.push(&[0.0], 1.0, Some(0));
         store.push(&[1.0], 1.0, Some(0));
         store.push(&[2.0], 1.0, Some(0));
-        let scores = compute_scores(&store, &[0.0]);
+        let scores = compute_scores(&store, &[0.0], &cfg());
         assert_eq!(scores.len(), 3);
+    }
+
+    #[test]
+    fn compute_scores_compact_returns_one_at_centroid() {
+        use crate::config::ActivationFn;
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0, 0.0], 1.0, Some(0));
+        let cfg = KernelConfig {
+            activation_fn: ActivationFn::Compact,
+            ..KernelConfig::default()
+        };
+        let scores = compute_scores(&store, &[0.0, 0.0], &cfg);
+        assert!((scores[0] - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn compute_scores_compact_zero_outside_support() {
+        use crate::config::ActivationFn;
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0], 1.0, Some(0));
+        let cfg = KernelConfig {
+            activation_fn: ActivationFn::Compact,
+            ..KernelConfig::default()
+        };
+        // dist²=100 >> q*sigma²=2.67 → outside support → 0.0
+        let scores = compute_scores(&store, &[10.0], &cfg);
+        assert_eq!(scores[0], 0.0);
     }
 }

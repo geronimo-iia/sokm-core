@@ -119,14 +119,14 @@ where
         &self.cfg
     }
     pub fn propagate_soft(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        self.graph.propagate_soft(x, &self.cfg.sokm)
+        self.graph.propagate_soft(x, &self.cfg.kernel, &self.cfg.sokm)
     }
     /// Propagate using an explicit `SokmConfig`, ignoring the stored one.
     pub fn propagate_soft_with_cfg(&self, x: &[f64], cfg: &SokmConfig) -> Vec<(usize, f64)> {
-        self.graph.propagate_soft(x, cfg)
+        self.graph.propagate_soft(x, &self.cfg.kernel, cfg)
     }
     pub fn max_activation(&self, x: &[f64]) -> f64 {
-        sokm_kernel::max_activation(self.graph.kernels(), x)
+        sokm_kernel::max_activation(self.graph.kernels(), x, &self.cfg.kernel)
     }
     pub fn mark_extinct(&mut self, pos: usize) {
         self.graph.kernels_mut().mark_extinct(pos);

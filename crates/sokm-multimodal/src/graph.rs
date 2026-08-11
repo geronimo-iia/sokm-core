@@ -216,9 +216,9 @@ where
             if src == 0 { self.dim1 } else { self.dim2 }
         );
         let activated: Vec<(usize, f64)> = if src == 0 {
-            compute_scores(self.modal1.kernels(), x)
+            compute_scores(self.modal1.kernels(), x, &cfg.kernel)
         } else {
-            compute_scores(self.modal2.kernels(), x)
+            compute_scores(self.modal2.kernels(), x, &cfg.kernel)
         }
         .into_iter()
         .enumerate()
@@ -302,16 +302,16 @@ where
     /// Returns `(kernel_idx, score)` for all kernels with score > 0.0.
     /// Modal1 kernels use indices `0..modal1.kernel_count()`.
     /// Modal2 kernels use indices `modal1.kernel_count()..` (offset applied).
-    pub fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
+    pub fn score(&self, x: &[f64], kernel_cfg: &sokm_kernel::KernelConfig) -> Vec<(usize, f64)> {
         let (x1, x2) = x.split_at(self.dim1);
         let offset = self.modal1.kernel_count();
-        let mut scores: Vec<(usize, f64)> = compute_scores(self.modal1.kernels(), x1)
+        let mut scores: Vec<(usize, f64)> = compute_scores(self.modal1.kernels(), x1, kernel_cfg)
             .into_iter()
             .enumerate()
             .filter(|&(_, s)| s > 0.0)
             .collect();
         scores.extend(
-            compute_scores(self.modal2.kernels(), x2)
+            compute_scores(self.modal2.kernels(), x2, kernel_cfg)
                 .into_iter()
                 .enumerate()
                 .filter(|&(_, s)| s > 0.0)

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `ActivationFn` enum in `sokm-kernel` — `Gaussian` (default) or `Compact` (Hoya Eq 3.9, no `exp()`); set via `KernelConfig::activation_fn`; available on all modalities
 - `Modality` trait, `ModalInput`, `ModalityReport` in `sokm` — foundational behavioral contract for any modality implementation; `Modality: Send + Sync`
 - `ConfiguredModality<S,K>` in `sokm-kernel`; `EmotionalConfiguredModality<S,K,P>` in `sokm-emotion`; `ConfiguredGestaltModality` in `sokm-multimodal` — `Modality` adapters
 - `impl Modality for EmotionalKernelGraph` — direct `Modality` implementation using `emotion.optimal` as `e_target`
@@ -31,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DefaultKernelStore::touch`: backward-time tick no longer decreases `last_activated` — fixes spurious extinction
 
 ### Changed (breaking)
+- `compute_scores(store, x, cfg)` — gains `cfg: &KernelConfig` param (breaking)
+- `max_activation(store, x, cfg)` — gains `cfg: &KernelConfig` param (breaking)
+- `KernelGraph::propagate_soft(x, kernel_cfg, sokm_cfg)` — gains `kernel_cfg: &KernelConfig` param (breaking)
+- `GestaltKernelGraph::score(x, kernel_cfg)` — gains `kernel_cfg: &KernelConfig` param (breaking)
 - serde promoted to unconditional dependency across all four crates — remove `features = ["serde"]` from `Cargo.toml`; 43 `cfg_attr` guards removed from source
 - `KernelConfig::p1_kernel: u64` (sentinel `u64::MAX`) → `Option<u64>` (`None` = disabled)
 - `KernelConfig::label_inherit_threshold: u32` (sentinel `u32::MAX`) → `Option<u32>` (`None` = disabled)
