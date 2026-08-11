@@ -781,4 +781,34 @@ mod tests {
         // edge_count counts only v > 0.0, so should be 0
         assert_eq!(s.edge_count(), 0);
     }
+
+    #[test]
+    fn compact_flushes_pending_into_csr() {
+        let mut s = SparseEdgeStore::new(4);
+
+        // (0,1) into CSR
+        s.set_weight(0, 1, 0.5);
+        s.compact();
+        assert_eq!(s.pending_count(), 0);
+
+        // (2,3) is a new key — apply_increments routes to pending
+        s.apply_increments(&[(2, 3, 0.3)]);
+        assert_eq!(s.pending_count(), 1);
+
+        // (0,1) already in csr_index — apply_increments routes to CSR, pending stays at 1
+        s.apply_increments(&[(0, 1, 0.2)]);
+        assert_eq!(s.pending_count(), 1);
+
+        // Pre-compact: (0,1)=0.7 in CSR, (2,3)=0.3 in pending
+        assert!((s.get_weight(0, 1) - 0.7).abs() < 1e-10);
+        assert!((s.get_weight(2, 3) - 0.3).abs() < 1e-10);
+
+        s.compact();
+
+        // Post-compact: pending flushed, both edges in CSR, weights preserved
+        assert_eq!(s.pending_count(), 0);
+        assert_eq!(s.edge_count(), 2);
+        assert!((s.get_weight(0, 1) - 0.7).abs() < 1e-10);
+        assert!((s.get_weight(2, 3) - 0.3).abs() < 1e-10);
+    }
 }
