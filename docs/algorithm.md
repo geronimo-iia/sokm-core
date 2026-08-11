@@ -35,6 +35,24 @@ New kernel added only when no existing kernel is excited. A kernel is excited if
 `should_grow_direct` — direct check only, no edge access. For ECS callers.
 `KernelGraph::tick` — full check: direct + propagated. The correct Hoya check.
 
+**Theoretical grounding (RKHS approximation bound):**
+The novelty-gated insertion strategy (`score < θ_k` → grow) is a sparse online
+kernel method. From Csató & Opper 2002 and Engel et al. 2004:
+
+```
+Approximation error ≤ O(θ_k)     [RKHS norm]
+Support set size    ≤ O(1/θ_k²)  [worst case]
+```
+
+Lower `θ_k` → smaller approximation error, more kernels. Higher `θ_k` → coarser
+approximation, fewer kernels. Set `θ_k` based on desired approximation quality,
+not by trial and error. The O(1/θ_k²) ceiling is the theoretical maximum kernel
+count for a given `θ_k` — empirical steady-state is typically well below it.
+
+Note: this bound characterises geometric coverage of the kernel set in the RKHS.
+It does not bound associative retrieval quality — Hebbian edge strengthening
+post-insertion is not covered by this framework. See `docs/theory.md` for full analysis.
+
 ## 3. Hebbian Decay [Eq 4.1]
 
 Applied every tick before strengthen:
@@ -132,6 +150,13 @@ o_STM[i] = λ · c_k[i] + (1 − λ) · x[i]
 | STM capacity | N_{s,max} | 16 | `KernelConfig` |
 | Label inherit threshold | — | u32::MAX (disabled) | `KernelConfig` |
 | Kernel inactivity extinction | p1_kernel | u64::MAX (disabled) | `KernelConfig` |
+
+**p1_kernel guidance:** Disabling extinction (`u64::MAX`) is safe only when the
+input distribution is known to be finite and bounded — kernel count then converges
+naturally. On open-ended streams, disable causes unbounded kernel growth. Recommended
+ranges: `p1_kernel = 10_000` (conservative, full approximation quality); `p1_kernel
+= 500` (aggressive, lower memory, risk of re-insertion on recurring patterns).
+See `docs/theory.md` for the theoretical basis.
 | Decay constant | ξ | 0.01 | `SokmConfig` |
 | Propagation attenuation | γ | 0.9 | `SokmConfig` |
 | Edge inactivity extinction | p1 | u64::MAX (disabled) | `SokmConfig` |
