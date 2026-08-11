@@ -207,19 +207,21 @@ Never creates a phantom tick entry for a non-existent edge.
 **Location:** `sokm-multimodal/src/network.rs` — `ModalNetwork::compact()`
 
 **Rule:** When `compact(idx)` is called, `reindex` must be applied to every
-`CrossEdgeStore` where `src == idx` OR `dst == idx` — not just one side.
+`CrossEdgeStore` where `src == idx` OR `dst == idx`. The unchanged side must
+receive an **identity map** (every index maps to itself), not an empty slice.
 
-- `src == idx, dst != idx` → `reindex(&map, &[])`
-- `src != idx, dst == idx` → `reindex(&[], &map)`
+- `src == idx, dst != idx` → `reindex(&map, &identity[dst])`
+- `src != idx, dst == idx` → `reindex(&identity[src], &map)`
 - `src == idx, dst == idx` (self-loop) → `reindex(&map, &map)`
 
-**Why it exists:** `CrossEdgeStore` holds kernel indices independently for both
-the src-side and dst-side. If a compaction map is applied to only one side, the
-other side retains stale indices pointing to extinct or remapped kernels.
+`identity[m]` is `(0..modality[m].kernel_count()).map(Some).collect()`.
 
-**What breaks:** Stale indices on either side of a cross edge cause `recall` and
-`cross_strengthen_deltas` to reference wrong kernels silently. No panic —
-silent wrong results.
+**Why it exists:** `reindex` uses `map.get(old_i)` — `None` means extinct.
+An empty slice returns `None` for every index, silently dropping all edges on
+the unchanged side. The identity map preserves all live indices on that side.
+
+**What breaks:** Passing `&[]` for the unchanged side drops every cross edge
+involving that modality on the next compact. No panic — silent data loss.
 
 **Where enforced in code:**
 - `sokm-multimodal/src/network.rs` — `compact()` `match (src == idx, dst == idx)` arm.
