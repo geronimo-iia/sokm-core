@@ -221,8 +221,13 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     }
 
     #[cfg(feature = "simd")]
-    fn compute_scores_simd(&mut self, x: &[f64]) -> Vec<f64> {
+    fn compute_scores_simd(&mut self, x: &[f64], kernel_cfg: &KernelConfig) -> Vec<f64> {
         use crate::activation::batch_gaussian_simd;
+        use crate::config::ActivationFn;
+        // Compact is pure arithmetic — LLVM auto-vectorises scalar path; no SIMD batch needed.
+        if kernel_cfg.activation_fn != ActivationFn::Gaussian {
+            return compute_scores(&self.kernels, x, kernel_cfg);
+        }
         let d = x.len();
         if !self.cache_valid {
             self.rebuild_cache(d);
@@ -267,9 +272,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         // Step 1: direct activations — extinct kernels score 0.0 [Hoya Rule 3]
         #[cfg(feature = "simd")]
-        let scores = self.compute_scores_simd(x);
+        let scores = self.compute_scores_simd(x, kernel_cfg);
         #[cfg(not(feature = "simd"))]
-        let scores = compute_scores(&self.kernels, x);
+        let scores = compute_scores(&self.kernels, x, kernel_cfg);
 
         // Step 2: propagated activations [Eq 4.4]
         // fired: binary gate — only theta_k-threshold kernels propagate
@@ -527,7 +532,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         kernel_cfg: &KernelConfig,
         sokm_cfg: &SokmConfig,
     ) -> Vec<(usize, f64)> {
-        let scores = compute_scores(&self.kernels, x);
+        let scores = compute_scores(&self.kernels, x, kernel_cfg);
         let fired: Vec<usize> = scores
             .iter()
             .enumerate()
@@ -541,9 +546,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     ///
     /// Wrapper: calls `compute_scores` then `sokm::propagate_soft`. Adds no logic.
     /// For retrieval callers: returns graded spread even below theta_k.
-    pub fn propagate_soft(&self, x: &[f64], sokm_cfg: &SokmConfig) -> Vec<(usize, f64)> {
+    pub fn propagate_soft(&self, x: &[f64], kernel_cfg: &KernelConfig, sokm_cfg: &SokmConfig) -> Vec<(usize, f64)> {
         // enumerate() index == kernel store index — compute_scores() preserves store order
-        let kernel_activations: Vec<(usize, f64)> = compute_scores(&self.kernels, x)
+        let kernel_activations: Vec<(usize, f64)> = compute_scores(&self.kernels, x, kernel_cfg)
             .into_iter()
             .enumerate()
             .filter(|&(_, s)| s > 0.0)
@@ -721,7 +726,7 @@ mod tests {
             &tp(3, &sokm_cfg(), &cfg_low_theta, DecayMode::Apply),
         );
 
-        let spread = g.propagate_soft(&[0.0], &sokm_cfg());
+        let spread = g.propagate_soft(&[0.0], &KernelConfig::default(), &sokm_cfg());
         // Spread should be non-empty if link exists
         if !spread.is_empty() {
             let (_, activation) = spread[0];
@@ -929,7 +934,7 @@ mod tests {
         );
 
         // x=[0.0]: kernel 0 scores 1.0 (exact centroid); kernel 1 scores < 1.0.
-        let _s_full = g.propagate_soft(&[0.0], &sokm_cfg());
+        let _s_full = g.propagate_soft(&[0.0], &KernelConfig::default(), &sokm_cfg());
         // x that gives kernel 0 score ≈ 0.5: need d s.t. exp(-d²) = 0.5 → d = sqrt(ln2) ≈ 0.832
         // Use a custom sokm_cfg with predictable gamma.
         let cfg_soft = SokmConfig {
@@ -937,9 +942,9 @@ mod tests {
             w_max: 10.0,
             ..SokmConfig::default()
         };
-        let s_full2 = g.propagate_soft(&[0.0], &cfg_soft);
+        let s_full2 = g.propagate_soft(&[0.0], &KernelConfig::default(), &cfg_soft);
         // Slightly different x to get a lower score on kernel 0.
-        let s_half = g.propagate_soft(&[0.832], &cfg_soft);
+        let s_half = g.propagate_soft(&[0.832], &KernelConfig::default(), &cfg_soft);
         // kernel 0 score at x=[0.832] ≈ 0.5; spread on neighbors ≈ half of x=[0.0].
         // Check that soft spread varies with input (graded, not binary).
         if let (Some(&(_, v_full)), Some(&(_, v_half))) = (
@@ -1617,7 +1622,7 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.kernels_mut().mark_extinct(0);
-        let spread = g.propagate_soft(&[0.0], &sokm_cfg());
+        let spread = g.propagate_soft(&[0.0], &KernelConfig::default(), &sokm_cfg());
         assert!(spread.is_empty());
     }
 

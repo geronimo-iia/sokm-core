@@ -11,7 +11,7 @@ where
     P: GlobalEmotionPolicy,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        sokm_kernel::compute_scores(self.graph.kernels(), x)
+        sokm_kernel::compute_scores(self.graph.kernels(), x, &self.cfg.kernel)
             .into_iter()
             .enumerate()
             .filter(|(_, s)| *s > 0.0)

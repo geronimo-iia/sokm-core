@@ -43,7 +43,7 @@ where
     K2: KernelStore + Send + Sync,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        self.graph.score(x)
+        self.graph.score(x, &self.cfg.kernel)
     }
 
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {

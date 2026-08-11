@@ -37,7 +37,7 @@ where
     K: KernelStore + Send + Sync,
 {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        compute_scores(self.graph.kernels(), x)
+        compute_scores(self.graph.kernels(), x, &self.kernel_cfg)
             .into_iter()
             .enumerate()
             .filter(|&(_, s)| s > 0.0)

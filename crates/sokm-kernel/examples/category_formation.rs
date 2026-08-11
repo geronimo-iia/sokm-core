@@ -67,7 +67,7 @@ fn main() {
     let mut correct = 0;
     for &(x, expected) in queries {
         // Nearest kernel by direct activation score → its class label
-        let scores = compute_scores(graph.kernels(), x);
+        let scores = compute_scores(graph.kernels(), x, &kernel_cfg);
         let predicted = scores
             .iter()
             .enumerate()

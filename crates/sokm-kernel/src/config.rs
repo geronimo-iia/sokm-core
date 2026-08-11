@@ -1,3 +1,16 @@
+/// Kernel activation function. Selects how similarity K_i(x) is computed.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ActivationFn {
+    /// Gaussian kernel: K_i(x) = exp(−‖x−c_i‖²/σ_i²). [Hoya Eq 3.8]
+    /// Default. Smooth, unbounded support. Requires exp() per kernel per tick.
+    #[default]
+    Gaussian,
+    /// Compact polynomial kernel: K_i(x) = (1−‖x−c_i‖²/(q·σ_i²))² if inside support, else 0.
+    /// [Hoya Eq 3.9] No exp() call — cheaper at large kernel counts.
+    /// Uses KernelConfig::q as cutoff ratio (default 2.67; Hoya Eq 3.10 defines q).
+    Compact,
+}
+
 /// Kernel layer configuration. Param names map to Hoya equation references.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelConfig {
@@ -22,6 +35,10 @@ pub struct KernelConfig {
     /// `None` = disabled (default).
     #[serde(default)]
     pub label_inherit_threshold: Option<u32>,
+    /// Activation function for kernel similarity scoring.
+    /// Default: `Gaussian`. Switch to `Compact` to eliminate exp() at large kernel counts.
+    #[serde(default)]
+    pub activation_fn: ActivationFn,
 }
 
 /// Validation error returned by [`KernelConfig::validate`].
@@ -53,6 +70,7 @@ impl Default for KernelConfig {
             stm_capacity: 16,
             p1_kernel: None,
             label_inherit_threshold: None,
+            activation_fn: ActivationFn::Gaussian,
         }
     }
 }
@@ -207,5 +225,14 @@ mod tests {
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn compact_activation_fn_valid() {
+        let cfg = KernelConfig {
+            activation_fn: ActivationFn::Compact,
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
     }
 }
