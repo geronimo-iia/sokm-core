@@ -13,7 +13,7 @@ fn main() {
     // p1_kernel=10: kernel goes extinct after 10 ticks without activation.
     let cfg = GestaltConfig {
         kernel: KernelConfig {
-            p1_kernel: 10,
+            p1_kernel: Some(10),
             ..KernelConfig::default()
         },
         ..GestaltConfig::default()

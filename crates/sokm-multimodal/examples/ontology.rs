@@ -20,7 +20,7 @@ fn make_modality(cfg: &GestaltConfig) -> Mod {
     ConfiguredModality::new(
         HashEdgeStore::new(),
         cfg.sokm.clone(),
-        KernelConfig { label_inherit_threshold: 3, ..cfg.kernel.clone() },
+        KernelConfig { label_inherit_threshold: Some(3), ..cfg.kernel.clone() },
     )
 }
 

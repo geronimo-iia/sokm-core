@@ -562,7 +562,7 @@ mod tests {
 
         let cfg = GestaltConfig {
             kernel: KernelConfig {
-                p1_kernel: 1,
+                p1_kernel: Some(1),
                 theta_k: 0.99,
                 ..KernelConfig::default()
             },
@@ -731,7 +731,7 @@ mod tests {
     #[test]
     fn gestalt_tick_report_newly_labelled_scoped_per_modality() {
         let cfg = GestaltConfig {
-            kernel: KernelConfig { label_inherit_threshold: 2, ..KernelConfig::default() },
+            kernel: KernelConfig { label_inherit_threshold: Some(2), ..KernelConfig::default() },
             ..GestaltConfig::default()
         };
         let mut g: DefaultGestaltGraph = GestaltKernelGraph::new(

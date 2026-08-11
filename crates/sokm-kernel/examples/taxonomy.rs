@@ -79,7 +79,7 @@ fn main() {
     let mut modality: ConfiguredModality<_, DefaultKernelStore> = ConfiguredModality::new(
         HashEdgeStore::new(),
         SokmConfig::default(),
-        KernelConfig { label_inherit_threshold: 3, ..KernelConfig::default() },
+        KernelConfig { label_inherit_threshold: Some(3), ..KernelConfig::default() },
     );
 
     println!("\n=== newly_labelled events (inherit_threshold=3) ===");
