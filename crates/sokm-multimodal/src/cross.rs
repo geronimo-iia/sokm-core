@@ -45,17 +45,61 @@ pub trait CrossStore {
 }
 
 /// Directed bipartite edge store (modal1 → modal2), HashMap-backed.
-/// O(1) get/set, O(1) sources lookup via reverse index.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// O(1) get/set, O(degree) targets via forward index, O(1) sources lookup via reverse index.
 pub struct CrossEdgeStore {
     edges: std::collections::HashMap<(usize, usize), (f64, u64)>,
+    forward: std::collections::HashMap<usize, Vec<usize>>,
     reverse: std::collections::HashMap<usize, Vec<usize>>,
+}
+
+/// Wire format for serialization. Edges stored as a flat list to avoid
+/// JSON's string-key constraint on `HashMap<(usize,usize), _>`.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CrossEdgeStoreWire {
+    /// Each entry: `[i, j, w, t]`
+    edges: Vec<(usize, usize, f64, u64)>,
+}
+
+impl serde::Serialize for CrossEdgeStore {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // `forward` and `reverse` are derived indices — excluded from the wire format.
+        let wire = CrossEdgeStoreWire {
+            edges: self
+                .edges
+                .iter()
+                .map(|(&(i, j), &(w, t))| (i, j, w, t))
+                .collect(),
+        };
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CrossEdgeStore {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = CrossEdgeStoreWire::deserialize(deserializer)?;
+        let mut edges = std::collections::HashMap::new();
+        let mut forward: std::collections::HashMap<usize, Vec<usize>> =
+            std::collections::HashMap::new();
+        let mut reverse: std::collections::HashMap<usize, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (i, j, w, t) in wire.edges {
+            edges.insert((i, j), (w, t));
+            forward.entry(i).or_default().push(j);
+            reverse.entry(j).or_default().push(i);
+        }
+        Ok(Self {
+            edges,
+            forward,
+            reverse,
+        })
+    }
 }
 
 impl CrossEdgeStore {
     pub fn new() -> Self {
         Self {
             edges: std::collections::HashMap::new(),
+            forward: std::collections::HashMap::new(),
             reverse: std::collections::HashMap::new(),
         }
     }
@@ -90,12 +134,18 @@ impl CrossStore for CrossEdgeStore {
 
     fn set(&mut self, i: usize, j: usize, w: f64) {
         if w <= 0.0 {
-            if self.edges.remove(&(i, j)).is_some()
-                && let Some(sources) = self.reverse.get_mut(&j)
-            {
-                sources.retain(|&s| s != i);
-                if sources.is_empty() {
-                    self.reverse.remove(&j);
+            if self.edges.remove(&(i, j)).is_some() {
+                if let Some(targets) = self.forward.get_mut(&i) {
+                    targets.retain(|&t| t != j);
+                    if targets.is_empty() {
+                        self.forward.remove(&i);
+                    }
+                }
+                if let Some(sources) = self.reverse.get_mut(&j) {
+                    sources.retain(|&s| s != i);
+                    if sources.is_empty() {
+                        self.reverse.remove(&j);
+                    }
                 }
             }
         } else {
@@ -104,17 +154,17 @@ impl CrossStore for CrossEdgeStore {
             let is_new = matches!(entry, std::collections::hash_map::Entry::Vacant(_));
             entry.and_modify(|e| e.0 = w).or_insert((w, 0));
             if is_new {
+                self.forward.entry(i).or_default().push(j);
                 self.reverse.entry(j).or_default().push(i);
             }
         }
     }
 
     fn targets(&self, i: usize) -> Vec<(usize, f64)> {
-        self.edges
-            .iter()
-            .filter(|(key, _)| key.0 == i)
-            .map(|(key, e)| (key.1, e.0))
-            .collect()
+        self.forward
+            .get(&i)
+            .map(|js| js.iter().map(|&j| (j, self.edges[&(i, j)].0)).collect())
+            .unwrap_or_default()
     }
 
     fn sources(&self, j: usize) -> Vec<(usize, f64)> {
@@ -154,6 +204,7 @@ impl CrossStore for CrossEdgeStore {
                 e.0 = (e.0 + _delta).min(cfg.w_max);
             } else {
                 self.edges.insert((i, j), (cfg.w_init, 0));
+                self.forward.entry(i).or_default().push(j);
                 self.reverse.entry(j).or_default().push(i);
             }
         }
@@ -166,6 +217,7 @@ impl CrossStore for CrossEdgeStore {
                 e.1 = tick;
             } else {
                 self.edges.insert((i, j), (cfg.w_init, tick));
+                self.forward.entry(i).or_default().push(j);
                 self.reverse.entry(j).or_default().push(i);
             }
         }
@@ -180,6 +232,12 @@ impl CrossStore for CrossEdgeStore {
             .collect();
         for &(i, j) in &to_remove {
             self.edges.remove(&(i, j));
+            if let Some(targets) = self.forward.get_mut(&i) {
+                targets.retain(|&t| t != j);
+                if targets.is_empty() {
+                    self.forward.remove(&i);
+                }
+            }
             if let Some(sources) = self.reverse.get_mut(&j) {
                 sources.retain(|&s| s != i);
                 if sources.is_empty() {
@@ -200,6 +258,12 @@ impl CrossStore for CrossEdgeStore {
         let count = to_remove.len();
         for &(i, j) in &to_remove {
             self.edges.remove(&(i, j));
+            if let Some(targets) = self.forward.get_mut(&i) {
+                targets.retain(|&t| t != j);
+                if targets.is_empty() {
+                    self.forward.remove(&i);
+                }
+            }
             if let Some(sources) = self.reverse.get_mut(&j) {
                 sources.retain(|&s| s != i);
                 if sources.is_empty() {
@@ -212,12 +276,14 @@ impl CrossStore for CrossEdgeStore {
 
     fn reindex(&mut self, map1: &[Option<usize>], map2: &[Option<usize>]) {
         let old_edges: Vec<_> = self.edges.drain().collect();
+        self.forward.clear();
         self.reverse.clear();
         for ((old_i, old_j), (w, t)) in old_edges {
             let new_i = map1.get(old_i).and_then(|x| *x);
             let new_j = map2.get(old_j).and_then(|x| *x);
             if let (Some(ni), Some(nj)) = (new_i, new_j) {
                 self.edges.insert((ni, nj), (w, t));
+                self.forward.entry(ni).or_default().push(nj);
                 self.reverse.entry(nj).or_default().push(ni);
             }
         }
@@ -709,6 +775,99 @@ mod tests {
         assert_eq!(deltas.len(), 1);
         let deltas2 = cross_strengthen_deltas(&[(0, None)], &[(0, Some(2))], &c);
         assert_eq!(deltas2.len(), 0);
+    }
+
+    // --- Forward index tests ---
+
+    #[test]
+    fn targets_uses_forward_index_not_scan() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 0, 1.0);
+        s.set(0, 1, 0.5);
+        s.set(1, 2, 0.8);
+
+        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        t0.sort_unstable_by_key(|&(j, _)| j);
+        assert_eq!(t0, vec![(0, 1.0), (1, 0.5)]);
+
+        let t1: Vec<(usize, f64)> = CrossStore::targets(&s, 1).into_iter().collect();
+        assert_eq!(t1, vec![(2, 0.8)]);
+
+        let t99: Vec<(usize, f64)> = CrossStore::targets(&s, 99).into_iter().collect();
+        assert!(t99.is_empty());
+    }
+
+    #[test]
+    fn forward_index_consistent_after_set_zero() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 1, 0.8);
+        s.set(0, 1, 0.0); // remove
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        assert!(t.is_empty());
+    }
+
+    #[test]
+    fn forward_index_consistent_after_prune_below() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 1, 0.5);
+        s.set(0, 2, 0.3);
+        CrossStore::prune_below(&mut s, 0.4); // removes (0,2)
+        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        t.sort_unstable_by_key(|&(j, _)| j);
+        assert_eq!(t, vec![(1, 0.5)]);
+    }
+
+    #[test]
+    fn forward_index_consistent_after_prune_inactive() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 1, 1.0);
+        s.set(0, 2, 1.0);
+        CrossStore::touch(&mut s, 0, 1, 5);
+        // (0,2) untouched → last_active=0, current=10, p1=5 → 10-0=10>5 → pruned
+        CrossStore::prune_inactive(&mut s, 10, 5);
+        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        t.sort_unstable_by_key(|&(j, _)| j);
+        assert_eq!(t, vec![(1, 1.0)]);
+    }
+
+    #[test]
+    fn forward_index_consistent_after_reindex() {
+        let mut s = CrossEdgeStore::new();
+        s.set(1, 1, 0.7);
+        s.reindex(&[None, Some(0)], &[None, Some(0)]);
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        assert_eq!(t.len(), 1);
+        assert!((t[0].1 - 0.7).abs() < 1e-9);
+        assert_eq!(t[0].0, 0); // old j=1 → new j=0
+    }
+
+    #[test]
+    fn forward_index_consistent_after_apply_increments_new_edge() {
+        let mut s = CrossEdgeStore::new();
+        let c = CrossSokmConfig::default();
+        CrossStore::apply_increments(&mut s, &[(0, 3, c.delta)], &c);
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].0, 3);
+    }
+
+    #[test]
+    fn serde_round_trip_rebuilds_forward_index() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 1, 0.8);
+        s.set(0, 2, 0.4);
+        s.set(1, 3, 0.6);
+
+        let json = serde_json::to_string(&s).expect("serialize");
+        // forward must NOT appear in the JSON (it is a derived index)
+        assert!(!json.contains("forward"), "forward must not be serialized: {json}");
+
+        let s2: CrossEdgeStore = serde_json::from_str(&json).expect("deserialize");
+        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s2, 0).into_iter().collect();
+        t0.sort_unstable_by_key(|&(j, _)| j);
+        assert_eq!(t0, vec![(1, 0.8), (2, 0.4)]);
+        let t1: Vec<(usize, f64)> = CrossStore::targets(&s2, 1).into_iter().collect();
+        assert_eq!(t1, vec![(3, 0.6)]);
     }
 
     #[test]
