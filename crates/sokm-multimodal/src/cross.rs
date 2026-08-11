@@ -276,6 +276,9 @@ pub fn cross_strengthen_deltas(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use static_assertions::assert_impl_all;
+
+    assert_impl_all!(CrossEdgeStore: Send, Sync);
 
     fn cfg() -> CrossSokmConfig {
         CrossSokmConfig::default()
