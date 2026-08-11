@@ -5,11 +5,14 @@ pub trait CrossStore {
     fn get(&self, i: usize, j: usize) -> f64;
     /// Set edge weight. `w <= 0.0` removes the edge (both weight and tick entries).
     fn set(&mut self, i: usize, j: usize, w: f64);
-    /// All modal2 targets reachable from modal1\[i\], with weights.
-    fn targets(&self, i: usize) -> Vec<(usize, f64)>;
-    /// All modal1 sources that reach modal2\[j\], with weights.
-    /// O(1) lookup via reverse index.
-    fn sources(&self, j: usize) -> Vec<(usize, f64)>;
+    /// All modal2 targets reachable from modal1[i], with weights. O(degree).
+    ///
+    /// Note: `CrossStore` is not object-safe due to RPITIT return types.
+    /// No code currently uses `dyn CrossStore`; if that changes, introduce a
+    /// separate `DynCrossStore` trait with `Vec` returns.
+    fn targets(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_;
+    /// All modal1 sources that reach modal2[j], with weights. O(degree).
+    fn sources(&self, j: usize) -> impl Iterator<Item = (usize, f64)> + '_;
     /// Mark edge (i, j) as active at `tick`. `0` is the sentinel meaning "never touched".
     /// Calling `touch` on an edge that has no weight entry is a no-op (does not create the edge).
     fn touch(&mut self, i: usize, j: usize, tick: u64);
@@ -113,11 +116,11 @@ impl CrossEdgeStore {
     }
 
     pub fn targets(&self, i: usize) -> Vec<(usize, f64)> {
-        <Self as CrossStore>::targets(self, i)
+        <Self as CrossStore>::targets(self, i).collect()
     }
 
     pub fn sources(&self, j: usize) -> Vec<(usize, f64)> {
-        <Self as CrossStore>::sources(self, j)
+        <Self as CrossStore>::sources(self, j).collect()
     }
 }
 
@@ -160,22 +163,22 @@ impl CrossStore for CrossEdgeStore {
         }
     }
 
-    fn targets(&self, i: usize) -> Vec<(usize, f64)> {
+    fn targets(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         self.forward
             .get(&i)
-            .map(|js| js.iter().map(|&j| (j, self.edges[&(i, j)].0)).collect())
-            .unwrap_or_default()
+            .into_iter()
+            .flat_map(move |js| {
+                js.iter().map(move |&j| (j, self.edges[&(i, j)].0))
+            })
     }
 
-    fn sources(&self, j: usize) -> Vec<(usize, f64)> {
+    fn sources(&self, j: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         self.reverse
             .get(&j)
-            .map(|srcs| {
-                srcs.iter()
-                    .filter_map(|&i| self.edges.get(&(i, j)).map(|e| (i, e.0)))
-                    .collect()
+            .into_iter()
+            .flat_map(move |srcs| {
+                srcs.iter().map(move |&i| (i, self.edges[&(i, j)].0))
             })
-            .unwrap_or_default()
     }
 
     fn touch(&mut self, i: usize, j: usize, tick: u64) {
@@ -888,12 +891,32 @@ mod tests {
     }
 
     #[test]
+    fn targets_iterator_yields_correct_items_after_set() {
+        let mut s = CrossEdgeStore::new();
+        s.set(2, 7, 0.9);
+        s.set(2, 3, 0.4);
+        let mut items: Vec<(usize, f64)> = CrossStore::targets(&s, 2).collect();
+        items.sort_unstable_by_key(|&(j, _)| j);
+        assert_eq!(items, vec![(3, 0.4), (7, 0.9)]);
+    }
+
+    #[test]
+    fn sources_iterator_yields_correct_items_after_set() {
+        let mut s = CrossEdgeStore::new();
+        s.set(0, 5, 0.6);
+        s.set(3, 5, 0.2);
+        let mut items: Vec<(usize, f64)> = CrossStore::sources(&s, 5).collect();
+        items.sort_unstable_by_key(|&(i, _)| i);
+        assert_eq!(items, vec![(0, 0.6), (3, 0.2)]);
+    }
+
+    #[test]
     fn reverse_index_consistent_after_prune() {
         let mut s = CrossEdgeStore::new();
         s.set(0, 1, 0.5);
         s.set(1, 1, 0.3);
         CrossStore::prune_below(&mut s, 0.4);
-        let srcs = CrossStore::sources(&s, 1);
+        let srcs: Vec<_> = CrossStore::sources(&s, 1).collect();
         assert_eq!(srcs.len(), 1);
         assert_eq!(srcs[0].0, 0);
     }
@@ -903,7 +926,7 @@ mod tests {
         let mut s = CrossEdgeStore::new();
         s.set(0, 1, 0.8);
         s.set(0, 1, 0.0); // remove
-        let srcs = CrossStore::sources(&s, 1);
+        let srcs: Vec<_> = CrossStore::sources(&s, 1).collect();
         assert!(srcs.is_empty());
     }
 
@@ -915,7 +938,7 @@ mod tests {
         // remove index 0 from modal1
         s.reindex(&[None, Some(0)], &[Some(0)]);
         // only old i=1→j=0 survives as (0,0)
-        let srcs = CrossStore::sources(&s, 0);
+        let srcs: Vec<_> = CrossStore::sources(&s, 0).collect();
         assert_eq!(srcs.len(), 1);
         assert_eq!(srcs[0].0, 0);
     }
