@@ -12,22 +12,12 @@ scope for this repo.
 
 | Decision | Summary |
 | -------- | ------- |
-| [modality-trait-in-sokm](0.4.0/modality-trait-in-sokm.md) | `Modality` trait lives in `sokm` — foundational boundary, no new deps, no cycle |
+| [modality-contract](0.4.0/modality-contract.md) | `Modality` in `sokm`, `event_time` rename, `newly_labelled` surface, `Send+Sync` supertraits, serde hard dep |
+| [gestalt](0.4.0/gestalt.md) | dims owned by graph, field encapsulation (`pub(crate)`), drop redundant `compute_scores` |
+| [kernel-layer](0.4.0/kernel-layer.md) | `KernelTickParams`, sentinel→`Option<T>`, `touch` high-water mark, `DecayMode::Freeze` |
+| [modal-network](0.4.0/modal-network.md) | `ModalNetwork` N-modality directed topology, two-phase tick, `build()`→`Result`, no serde on the network itself |
 | [emotional-configured-modality](0.4.0/emotional-configured-modality.md) | `EmotionalConfiguredModality` adapter — `e_target` stays call-time for phase-driven variation |
-| [gestalt-design](0.4.0/gestalt-design.md) | dims owned by graph, single input split internally, `ConfiguredGestaltModality` as the correct `Modality` adapter |
-| [modal-input-event-time](0.4.0/modal-input-event-time.md) | `ModalInput.tick` → `event_time`; `ModalityReport.event_time` echoed from input — self-contained record for composition layer |
-| [modal-network](0.4.0/modal-network.md) | `ModalNetwork` in `sokm-multimodal` — N-modality directed topology, two-phase tick, `ModalNetworkBuilder` for reconstruction; no serde on the network itself |
-| [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer; all types zero-dep on `sokm-multimodal`; `ModalityReport` gains `#[non_exhaustive]` + constructor |
-| [newly-labelled-event-surface](0.4.0/newly-labelled-event-surface.md) | `KernelTickReport::newly_labelled` changed from `usize` to `Vec<(usize, u32)>`; propagated through `ModalityReport` and `NetworkTickReport` |
-| [kernel-tick-params](0.4.0/kernel-tick-params.md) | `KernelTickParams` groups the 4 constant-per-loop params; `class` stays a direct arg — different lifecycle |
-| [redundant-compute-scores](0.4.0/redundant-compute-scores.md) | Drop two O(N·D) `compute_scores` calls in `GestaltKernelGraph::tick`; use `r1.scores`/`r2.scores` with grown-kernel guard |
-| [gestalt-field-encapsulation](0.4.0/gestalt-field-encapsulation.md) | `modal1`/`modal2`/`cross` made `pub(crate)`; read-only accessors added; `compact_with_map` eliminates duplicated compact sequence |
-| [builder-result-pattern](0.4.0/builder-result-pattern.md) | `ModalNetworkBuilder::build()` → `Result<ModalNetwork, NetworkBuildError>` — typed error instead of panic on misconfiguration |
-| [sentinel-to-option](0.4.0/sentinel-to-option.md) | `p1_kernel`, `label_inherit_threshold`, `CrossSokmConfig::p1` → `Option<T>` — sentinels removed, intent explicit |
-| [send-sync-bounds](0.4.0/send-sync-bounds.md) | `Modality` and `GlobalEmotionPolicy` gain `Send + Sync` supertraits — `Box<dyn Modality>` is thread-safe |
-| [serde-hard-dep](0.4.0/serde-hard-dep.md) | serde promoted to unconditional dependency across all four crates — 43 `cfg_attr` guards removed |
-| [touch-high-water-mark](0.4.0/touch-high-water-mark.md) | `DefaultKernelStore::touch` uses high-water mark — non-monotonic ticks cannot decrease `last_activated` |
-| [decay-mode-freeze](0.4.0/decay-mode-freeze.md) | `DecayMode::Freeze` — inference-time read-only tick; early return with zero strengthen/prune |
+| [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer |
 
 ## v0.3.0 — 2026-07-30
 
