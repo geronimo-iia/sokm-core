@@ -554,7 +554,11 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 mod tests {
     use super::*;
     use crate::config::KernelConfig;
+    use crate::store::DefaultKernelStore;
     use sokm::{HashEdgeStore, SokmConfig};
+    use static_assertions::assert_impl_all;
+
+    assert_impl_all!(KernelGraph<HashEdgeStore<usize>, DefaultKernelStore>: Send, Sync);
 
     fn sokm_cfg() -> SokmConfig {
         SokmConfig {
