@@ -331,6 +331,7 @@ impl ModalNetworkBuilder {
     }
 
     /// Build and return both the network and its ontology.
+    #[must_use = "builder result must be used"]
     pub fn build_with_ontology(self) -> Result<(ModalNetwork, NetworkOntology), NetworkBuildError> {
         let Self { network, ontology } = self;
         let built = ModalNetworkBuilder { network, ontology: NetworkOntology::default() }.build()?;
