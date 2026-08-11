@@ -3,6 +3,7 @@ Cargo.lock
 .claude/
 docs/prompts/
 artifacts/
+profiles/
 docs/brainstorming
 .venv
 __pycache__

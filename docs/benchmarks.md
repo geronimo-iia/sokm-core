@@ -143,3 +143,102 @@ at very high d or when LLVM fails to auto-vectorise (e.g. non-contiguous memory,
 The scalar path is faster. The ~2.35× speedup measured in `sokm-kernel` at 358d was on a different
 hot path (kernel growth scoring loop) where LLVM did not auto-vectorise. Multimodal recall uses
 `cross_propagate_soft` which has a simpler loop shape — auto-vec wins.
+
+
+# Bench baseline: Wave 2 complete (2026-08-11)
+
+Branch `develop`, post-B14. Criterion, Apple Silicon. Pre-Wave-3 reference.
+Samply profiles saved under `profiles/` (gitignored).
+
+## compute_scores (N kernels × D dims)
+
+| N     | D=64     | D=256    | D=512    |
+|-------|----------|----------|----------|
+| 100   | 0.003 ms | 0.012 ms | 0.030 ms |
+| 1000  | 0.023 ms | 0.120 ms | 0.304 ms |
+| 10000 | 0.234 ms | 1.197 ms | 3.087 ms |
+
+Samply (compute_scores, 10k×512): 55% self-time in `sokm_kernel::activation::gaussian` — `exp()` dominates.
+`Vec::from_iter` alloc per call visible at 57% total samples. → B15 + B17 highest ROI.
+
+## kernel_compact
+
+| N     | Time     |
+|-------|----------|
+| 100   | 0.021 ms |
+| 1000  | 0.040 ms |
+| 10000 | 0.222 ms |
+
+## strengthen (N kernels, N/10 active)
+
+| N     | Active | Time      |
+|-------|--------|-----------|
+| 100   | 10     | 0.003 ms  |
+| 1000  | 100    | 0.516 ms  |
+| 10000 | 1000   | 63.190 ms |
+
+O(N·active) — quadratic growth visible at 10k. → B16 one-pass optimization.
+
+## cross_propagate_soft (N kernels, N/5 edges)
+
+| N     | Edges  | Time      |
+|-------|--------|-----------|
+| 100   | 500    | 0.007 ms  |
+| 1000  | 5000   | 0.560 ms  |
+| 10000 | 50000  | 69.252 ms |
+
+Steepest scaling: 100× kernels → 10000× time. → B17 alloc removal.
+
+## cross_scale_all / cross_prune_inactive
+
+| Edges  | scale_all | prune_inactive |
+|--------|-----------|----------------|
+| 1000   | 0.009 ms  | 0.008 ms       |
+| 10000  | 0.026 ms  | 0.027 ms       |
+| 100000 | 0.181 ms  | 0.181 ms       |
+| 500000 | 1.932 ms  | 1.670 ms       |
+
+Linear. Not a bottleneck at current scale.
+
+## cross_apply_increments
+
+| Edges  | Time     |
+|--------|----------|
+| 1000   | 0.017 ms |
+| 10000  | 0.132 ms |
+| 100000 | 1.495 ms |
+
+Linear. B16 targets merging this pass with strengthen.
+
+## modal_network_tick (end-to-end 2-modality)
+
+| N    | D=64     | D=256    |
+|------|----------|----------|
+| 100  | 0.041 ms | 0.074 ms |
+| 1000 | 0.306 ms | 0.692 ms |
+
+Dominated by compute_scores × 2 modalities at large N/D.
+
+## Samply hot-path findings (per bench)
+
+| Bench | Top self-time frame | %ST | Root cause |
+|-------|---------------------|-----|------------|
+| compute_scores | `sokm_kernel::activation::gaussian` | 55% | `exp()` transcendental; `Vec::from_iter` alloc per call (57% total) |
+| strengthen | `HashMap::insert` → `RawTable::reserve_rehash` | 23%+12% | HashMap rehash on every strengthen; `hash_one` 9.5% |
+| cross_propagate_soft | `Vec::from_iter` (nested, collecting targets) | 49% ST | New `Vec<targets>` allocated per propagation call |
+| cross_apply_increments | `Vec::from_iter` + `RawTable::reserve_rehash` | 36%+11% | HashMap alloc + rehash on increment application |
+| cross_scale_all | `HashMap::insert` → `RawTable::reserve_rehash` | 26%+10% | Same HashMap pattern; actual `scale_all` logic trivial |
+| cross_prune_inactive | `HashMap::insert` → `RawTable::reserve_rehash` | 26%+10% | Same HashMap pattern; `prune_inactive` logic trivial |
+| kernel_compact | `sokm_kernel::activation::gaussian` | 20% ST | Scoring pass runs during compact; same `exp()` + Vec alloc |
+| modal_network_tick | `KernelGraph::tick` → gaussian | 26% total | Both modalities score kernels; gaussian bottleneck cascades |
+
+**Cross-cutting pattern:** HashMap rehash (`reserve_rehash` + `hash_one`) appears in strengthen, cross_apply_increments, cross_scale_all, cross_prune_inactive — all share the same `CrossEdgeStore` HashMap. B18 (merge weight+tick maps) and B16 (one-pass strengthen) both reduce hash ops.
+
+## priority targets
+
+| Item | Bench group          | Baseline (10k)  | Bottleneck                              |
+|------|----------------------|-----------------|-----------------------------------------|
+| B15  | compute_scores       | 3.087 ms (512d) | 55% ST in `gaussian` (`exp()`)          |
+| B16  | strengthen           | 63.190 ms       | HashMap rehash/insert, O(N·active)      |
+| B17  | cross_propagate_soft | 69.252 ms       | 49% ST Vec alloc per `targets()` call   |
+| B18  | cross_scale_all / cross_apply_increments | 1.932 ms / 1.495 ms | HashMap rehash same root as B16 |
