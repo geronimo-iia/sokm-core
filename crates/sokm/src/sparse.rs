@@ -110,6 +110,15 @@ impl SparseEdgeStore {
     }
 
     /// Merge pending into CSR, rebuild index, drop dead slots.
+    ///
+    /// **Pending contract:** any edges in `pending` at call time are flushed into
+    /// CSR — new keys are inserted, existing keys accumulate (weight added). After
+    /// `compact()` returns, `pending` is always empty and `dead_count` is 0.
+    ///
+    /// Note: the accumulation branch (same key in both CSR and pending) is
+    /// unreachable via the public API because `set_weight` and `apply_increments`
+    /// maintain the disjoint invariant. It is exercised only internally by
+    /// `reindex()`, which clears `csr_index` before calling `compact()`.
     pub fn compact(&mut self) {
         // Collect all live edges: CSR non-dead + pending
         let mut all: HashMap<(usize, usize), f64> = HashMap::new();
