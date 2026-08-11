@@ -59,7 +59,7 @@ wave can start when the previous wave is merged.
 | B2 | ✓ DONE — `dim1`/`dim2` → `pub(crate)` + accessors added, invariant comment fixed | — |
 | B3 | ✓ DONE — `build() -> Result<ModalNetwork, NetworkBuildError>`, typed error, #[must_use] | — |
 | B4 | ✓ DONE — `InvalidP1Kernel` variant + guard + test in `config.rs` | — |
-| B5 | `ModalNetwork` timestamp monotonicity | `modal-network-timestamp-monotonicity.md` |
+| B5 | ✓ DONE — `last_event_time` invariant doc + debug backward-time test | — |
 | B6 | `SparseEdgeStore::get_weight` `debug_assert!` | `sparse-edge-store-invariant.md` |
 | B7 | Sentinel values → `Option<T>` (disables sentinels) | `rust-idioms-sentinel-send-sync.md` |
 | B8 | `Send + Sync` bounds on public types | `rust-idioms-sentinel-send-sync.md` |
