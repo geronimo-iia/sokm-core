@@ -15,8 +15,7 @@ exclude = [".github/", "tests/", "docs/"]
 [dependencies]
 thiserror = { workspace = true }
 sokm = { workspace = true }
-serde = { workspace = true, optional = true }
-rmp-serde = { workspace = true, optional = true }
+serde = { workspace = true }
 wide = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -27,11 +26,10 @@ rmp-serde = { workspace = true }
 
 [features]
 default = []
-serde = ["dep:serde", "dep:rmp-serde", "sokm/serde"]
 simd = ["dep:wide"]
 
 [package.metadata.docs.rs]
-features = ["serde", "simd"]
+features = ["simd"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [[bench]]
