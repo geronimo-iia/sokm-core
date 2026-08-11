@@ -355,9 +355,12 @@ impl ModalNetworkBuilder {
 mod tests {
     use sokm::{HashEdgeStore, ModalInput};
     use sokm_kernel::ConfiguredModality;
+    use static_assertions::assert_impl_all;
 
     use crate::config::{CrossSokmConfig, GestaltConfig};
     use crate::network::{ModalNetwork, ModalNetworkBuilder, NetworkTickReport};
+
+    assert_impl_all!(ModalNetwork: Send, Sync);
 
     fn make_modality() -> ConfiguredModality<HashEdgeStore<usize>> {
         let cfg = GestaltConfig::default();
