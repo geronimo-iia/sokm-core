@@ -101,10 +101,12 @@ Upper layers — episodic memory — are built on top of these primitives and li
 ## Documentation
 
 - [Algorithm reference](docs/algorithm.md) — equations, parameters, tick() loop order (Hoya 2005)
+- [Configuration reference](docs/configuration.md) — all config structs, fields, defaults, calibration guidance
 - [Invariants](docs/invariants.md) — invariants that must hold across the codebase
 - [Composition guide](docs/composition.md) — how crates fit together; choosing an adapter
 - [Cross-modal memory](docs/cross-modal.md) — cross-edge lifecycle, calibration, async notes
 - [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop
+- [Testing guide](docs/testing.md) — suite layout, categories, bench commands, pending Wave 2 items
 - [Decisions](docs/decisions/README.md) — architectural decisions and rationale
 
 ## Usage
