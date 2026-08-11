@@ -38,6 +38,14 @@ pub struct ModalNetwork {
     modalities: Vec<Box<dyn Modality>>,
     cross: HashMap<(usize, usize), CrossEdgeStore>,
     cross_cfg: CrossSokmConfig,
+    /// Per-modality high-water mark for `event_time`.
+    ///
+    /// `tick()` asserts (debug builds only) that each call's `event_time` is
+    /// ≥ the previous value. Backward time is not a hard error because wall-clock
+    /// sources can briefly regress on NTP adjustments, but it silently breaks
+    /// `prune_inactive` — edges may be pruned too early or retained past expiry.
+    /// After a `ModalNetworkBuilder` rebuild, this resets to 0; the first tick
+    /// after rebuild always passes.
     last_event_time: Vec<u64>,
 }
 
@@ -483,6 +491,26 @@ mod tests {
         let inputs = [ModalInput { class: None, event_time: 42 }];
         let report = net.tick(&[&[1.0f64]], &inputs);
         assert_eq!(report.modalities[0].event_time, 42);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "event_time must be non-decreasing")]
+    fn tick_backward_event_time_panics_in_debug() {
+        let mut net = ModalNetwork::new(make_cross_cfg());
+        net.add_modality(Box::new(make_modality()));
+
+        // First tick at t=10 sets the high-water mark.
+        net.tick(
+            &[&[1.0f64]],
+            &[ModalInput { class: None, event_time: 10 }],
+        );
+
+        // Second tick at t=5 (backward) must fire the debug_assert.
+        net.tick(
+            &[&[1.0f64]],
+            &[ModalInput { class: None, event_time: 5 }],
+        );
     }
 
     // ── recall ────────────────────────────────────────────────────────────
