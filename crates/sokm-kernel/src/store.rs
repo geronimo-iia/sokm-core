@@ -31,6 +31,7 @@ pub trait KernelStore {
     fn last_activated(&self, i: usize) -> u64;
 
     /// Record that kernel i was activated at `tick`.
+    /// High-water mark — only advances forward. Non-monotonic ticks are silently ignored.
     /// Called by KernelGraph::tick immediately after incr_excitation.
     fn touch(&mut self, i: usize, tick: u64);
 
@@ -116,7 +117,9 @@ impl KernelStore for DefaultKernelStore {
         self.kernels[i].last_activated
     }
     fn touch(&mut self, i: usize, tick: u64) {
-        self.kernels[i].last_activated = tick;
+        if tick > self.kernels[i].last_activated {
+            self.kernels[i].last_activated = tick;
+        }
     }
     fn mark_extinct(&mut self, i: usize) {
         self.kernels[i].extinct = true;
