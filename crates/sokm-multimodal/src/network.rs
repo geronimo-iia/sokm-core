@@ -72,8 +72,14 @@ impl ModalNetwork {
     /// # Panics
     /// Panics if `src` or `dst` is out of bounds, or if the edge is already registered.
     pub fn connect(&mut self, src: usize, dst: usize) {
-        assert!(src < self.modalities.len(), "src modality index out of bounds");
-        assert!(dst < self.modalities.len(), "dst modality index out of bounds");
+        assert!(
+            src < self.modalities.len(),
+            "src modality index out of bounds"
+        );
+        assert!(
+            dst < self.modalities.len(),
+            "dst modality index out of bounds"
+        );
         assert!(
             !self.cross.contains_key(&(src, dst)),
             "cross edge ({src}, {dst}) already registered"
@@ -89,7 +95,10 @@ impl ModalNetwork {
     /// Returns 0 if the edge is not registered OR if the edge is registered but untrained.
     /// Use `has_connection` to distinguish the two cases.
     pub fn cross_edge_count(&self, src: usize, dst: usize) -> usize {
-        self.cross.get(&(src, dst)).map(|c| c.edge_count()).unwrap_or(0)
+        self.cross
+            .get(&(src, dst))
+            .map(|c| c.edge_count())
+            .unwrap_or(0)
     }
 
     /// Returns true if a directed cross edge from `src` to `dst` is registered.
@@ -118,8 +127,16 @@ impl ModalNetwork {
     /// # Panics
     /// Panics if `xs.len()` or `inputs.len()` does not equal `modality_count()`.
     pub fn tick(&mut self, xs: &[&[f64]], inputs: &[ModalInput]) -> NetworkTickReport {
-        assert_eq!(xs.len(), self.modalities.len(), "xs length must match modality count");
-        assert_eq!(inputs.len(), self.modalities.len(), "inputs length must match modality count");
+        assert_eq!(
+            xs.len(),
+            self.modalities.len(),
+            "xs length must match modality count"
+        );
+        assert_eq!(
+            inputs.len(),
+            self.modalities.len(),
+            "inputs length must match modality count"
+        );
 
         for (i, input) in inputs.iter().enumerate() {
             debug_assert!(
@@ -143,7 +160,9 @@ impl ModalNetwork {
             .iter()
             .enumerate()
             .flat_map(|(modal_idx, r)| {
-                r.newly_labelled.iter().map(move |&(kernel_idx, class)| (modal_idx, kernel_idx, class))
+                r.newly_labelled
+                    .iter()
+                    .map(move |&(kernel_idx, class)| (modal_idx, kernel_idx, class))
             })
             .collect();
 
@@ -234,7 +253,10 @@ impl ModalNetwork {
     /// # Panics
     /// Panics if `path.len() < 2`.
     pub fn recall_path(&self, x: &[f64], path: &[usize]) -> Vec<(usize, f64)> {
-        assert!(path.len() >= 2, "path must contain at least two modality indices");
+        assert!(
+            path.len() >= 2,
+            "path must contain at least two modality indices"
+        );
 
         let mut current: Vec<(usize, f64)> = self.modalities[path[0]].score(x);
 
@@ -262,11 +284,23 @@ pub enum NetworkBuildError {
 impl std::fmt::Display for NetworkBuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::CrossEdgeSrcOutOfBounds { src, modality_count } => {
-                write!(f, "cross edge src index {src} out of bounds (modality_count={modality_count})")
+            Self::CrossEdgeSrcOutOfBounds {
+                src,
+                modality_count,
+            } => {
+                write!(
+                    f,
+                    "cross edge src index {src} out of bounds (modality_count={modality_count})"
+                )
             }
-            Self::CrossEdgeDstOutOfBounds { dst, modality_count } => {
-                write!(f, "cross edge dst index {dst} out of bounds (modality_count={modality_count})")
+            Self::CrossEdgeDstOutOfBounds {
+                dst,
+                modality_count,
+            } => {
+                write!(
+                    f,
+                    "cross edge dst index {dst} out of bounds (modality_count={modality_count})"
+                )
             }
         }
     }
@@ -353,7 +387,11 @@ impl ModalNetworkBuilder {
     #[must_use = "builder result must be used"]
     pub fn build_with_ontology(self) -> Result<(ModalNetwork, NetworkOntology), NetworkBuildError> {
         let Self { network, ontology } = self;
-        let built = ModalNetworkBuilder { network, ontology: NetworkOntology::default() }.build()?;
+        let built = ModalNetworkBuilder {
+            network,
+            ontology: NetworkOntology::default(),
+        }
+        .build()?;
         Ok((built, ontology))
     }
 }
@@ -371,11 +409,7 @@ mod tests {
 
     fn make_modality() -> ConfiguredModality<HashEdgeStore<usize>> {
         let cfg = GestaltConfig::default();
-        ConfiguredModality::new(
-            HashEdgeStore::new(),
-            cfg.sokm.clone(),
-            cfg.kernel.clone(),
-        )
+        ConfiguredModality::new(HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())
     }
 
     fn make_cross_cfg() -> CrossSokmConfig {
@@ -456,13 +490,16 @@ mod tests {
 
         let xs = [vec![1.0f64], vec![0.5f64]];
         let inputs = [
-            ModalInput { class: Some(0), event_time: 0 },
-            ModalInput { class: Some(0), event_time: 0 },
+            ModalInput {
+                class: Some(0),
+                event_time: 0,
+            },
+            ModalInput {
+                class: Some(0),
+                event_time: 0,
+            },
         ];
-        let report: NetworkTickReport = net.tick(
-            &[xs[0].as_slice(), xs[1].as_slice()],
-            &inputs,
-        );
+        let report: NetworkTickReport = net.tick(&[xs[0].as_slice(), xs[1].as_slice()], &inputs);
         assert_eq!(report.modalities.len(), 2);
     }
 
@@ -473,8 +510,14 @@ mod tests {
         net.add_modality(Box::new(make_modality()));
         net.add_modality(Box::new(make_modality()));
         let inputs = [
-            ModalInput { class: None, event_time: 0 },
-            ModalInput { class: None, event_time: 0 },
+            ModalInput {
+                class: None,
+                event_time: 0,
+            },
+            ModalInput {
+                class: None,
+                event_time: 0,
+            },
         ];
         net.tick(&[&[1.0f64][..]], &inputs); // only 1 xs for 2 modalities
     }
@@ -489,8 +532,14 @@ mod tests {
         // Tick repeatedly with same class to grow kernels and form cross edges.
         for t in 0..10u64 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[1.0f64], &[1.0f64]], &inputs);
         }
@@ -502,7 +551,10 @@ mod tests {
     fn tick_report_event_time_echoed() {
         let mut net = ModalNetwork::new(make_cross_cfg());
         net.add_modality(Box::new(make_modality()));
-        let inputs = [ModalInput { class: None, event_time: 42 }];
+        let inputs = [ModalInput {
+            class: None,
+            event_time: 42,
+        }];
         let report = net.tick(&[&[1.0f64]], &inputs);
         assert_eq!(report.modalities[0].event_time, 42);
     }
@@ -517,13 +569,19 @@ mod tests {
         // First tick at t=10 sets the high-water mark.
         net.tick(
             &[&[1.0f64]],
-            &[ModalInput { class: None, event_time: 10 }],
+            &[ModalInput {
+                class: None,
+                event_time: 10,
+            }],
         );
 
         // Second tick at t=5 (backward) must fire the debug_assert.
         net.tick(
             &[&[1.0f64]],
-            &[ModalInput { class: None, event_time: 5 }],
+            &[ModalInput {
+                class: None,
+                event_time: 5,
+            }],
         );
     }
 
@@ -548,8 +606,14 @@ mod tests {
 
         for t in 0..15u64 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[1.0f64], &[1.0f64]], &inputs);
         }
@@ -572,9 +636,18 @@ mod tests {
 
         for t in 0..20u64 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[1.0f64], &[1.0f64], &[1.0f64]], &inputs);
         }
@@ -614,8 +687,14 @@ mod tests {
 
         for t in 0..15u64 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[1.0f64], &[1.0f64]], &inputs);
         }
@@ -656,7 +735,10 @@ mod tests {
             .build();
         assert!(result.is_err());
         let msg = format!("{}", result.err().unwrap());
-        assert!(msg.contains("99"), "error should mention the bad index: {msg}");
+        assert!(
+            msg.contains("99"),
+            "error should mention the bad index: {msg}"
+        );
     }
 
     #[test]
@@ -669,7 +751,10 @@ mod tests {
             .build();
         assert!(result.is_err());
         let msg = format!("{}", result.err().unwrap());
-        assert!(msg.contains("99"), "error should mention the bad index: {msg}");
+        assert!(
+            msg.contains("99"),
+            "error should mention the bad index: {msg}"
+        );
     }
 
     #[test]
@@ -682,8 +767,14 @@ mod tests {
         let report = net.tick(
             &[&[1.0, 0.0], &[0.0, 1.0]],
             &[
-                ModalInput { class: Some(1), event_time: 0 },
-                ModalInput { class: Some(1), event_time: 0 },
+                ModalInput {
+                    class: Some(1),
+                    event_time: 0,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: 0,
+                },
             ],
         );
         assert!(report.newly_labelled.is_empty());
@@ -693,8 +784,10 @@ mod tests {
     #[should_panic(expected = "with_descriptor must be called after add_modality")]
     fn builder_with_descriptor_before_add_modality_panics() {
         use sokm::ModalityDescriptor;
-        ModalNetworkBuilder::new(make_cross_cfg())
-            .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        ModalNetworkBuilder::new(make_cross_cfg()).with_descriptor(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
     }
 
     #[test]
@@ -702,9 +795,15 @@ mod tests {
         use sokm::ModalityDescriptor;
         let (net, ontology) = ModalNetworkBuilder::new(CrossSokmConfig::default())
             .add_modality(Box::new(make_modality()))
-            .with_descriptor(ModalityDescriptor { name: "audio".into(), ..Default::default() })
+            .with_descriptor(ModalityDescriptor {
+                name: "audio".into(),
+                ..Default::default()
+            })
             .add_modality(Box::new(make_modality()))
-            .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
+            .with_descriptor(ModalityDescriptor {
+                name: "semantic".into(),
+                ..Default::default()
+            })
             .build_with_ontology()
             .expect("valid build");
         assert_eq!(net.modality_count(), 2);

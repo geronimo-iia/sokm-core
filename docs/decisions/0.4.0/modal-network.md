@@ -56,3 +56,23 @@ reconstructing a network via `ModalNetworkBuilder` need to enumerate registered 
 - No new crate deps — `sokm` and `sokm-kernel` already in `Cargo.toml`.
 - `GestaltKernelGraph` remains unchanged; both types coexist in `sokm-multimodal`.
 - Step 3 of the roadmap (async binding, `ModalActivationState`, window W) depends on this type.
+
+## `ModalNetworkBuilder::build()` returns `Result`
+
+**Date:** 2026-08-11
+
+`build()` → `Result<ModalNetwork, NetworkBuildError>` with `#[must_use]`.
+`build_with_ontology()` likewise returns `Result<(ModalNetwork, NetworkOntology), NetworkBuildError>`.
+
+`NetworkBuildError` variants:
+- `InvalidModality { index: usize }` — `restore_cross` referenced a modality index never registered
+- `DuplicateConnection { src: usize, dst: usize }` — `connect` called twice for the same pair
+
+**Breaking:** callers must handle `Result`. Common case: `build().unwrap()` in tests, `build()?`
+in error-propagating code.
+
+The previous behavior was a panic on misconfiguration — incorrect for library code. Panics are
+replaced by typed errors the caller can match on.
+
+**Alternative rejected:** validate at each `add_modality`/`restore_cross` call — requires either
+panicking eagerly or accumulating errors internally. Over-engineering for short-lived builders.

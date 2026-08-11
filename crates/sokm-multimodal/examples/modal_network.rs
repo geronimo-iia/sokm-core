@@ -15,8 +15,8 @@ fn main() {
     let cross_cfg = CrossSokmConfig::default();
     let mut net = ModalNetwork::new(cross_cfg);
 
-    let audio    = net.add_modality(Box::new(make_modality()));
-    let visual   = net.add_modality(Box::new(make_modality()));
+    let audio = net.add_modality(Box::new(make_modality()));
+    let visual = net.add_modality(Box::new(make_modality()));
     let semantic = net.add_modality(Box::new(make_modality()));
 
     net.connect(audio, semantic);
@@ -27,12 +27,25 @@ fn main() {
     // Train: present co-occurring stimuli under class 1.
     for t in 0..30u64 {
         let inputs = [
-            ModalInput { class: Some(1), event_time: t },
-            ModalInput { class: Some(1), event_time: t },
-            ModalInput { class: Some(1), event_time: t },
+            ModalInput {
+                class: Some(1),
+                event_time: t,
+            },
+            ModalInput {
+                class: Some(1),
+                event_time: t,
+            },
+            ModalInput {
+                class: Some(1),
+                event_time: t,
+            },
         ];
         let report = net.tick(
-            &[&[1.0, 0.0, 0.0, 1.0], &[0.5, 0.5, 0.5, 0.5], &[0.8, 0.2, 0.2, 0.8]],
+            &[
+                &[1.0, 0.0, 0.0, 1.0],
+                &[0.5, 0.5, 0.5, 0.5],
+                &[0.8, 0.2, 0.2, 0.8],
+            ],
             &inputs,
         );
         if t % 10 == 9 {
@@ -54,7 +67,10 @@ fn main() {
 
     // Two-hop recall: audio → semantic → visual.
     let visual_results = net.recall_path(&[1.0, 0.0, 0.0, 1.0], &[audio, semantic, visual]);
-    println!("\naudio → semantic → visual: {} activations", visual_results.len());
+    println!(
+        "\naudio → semantic → visual: {} activations",
+        visual_results.len()
+    );
     for (idx, score) in visual_results.iter().take(3) {
         println!("  kernel[{idx}] score={score:.3}");
     }

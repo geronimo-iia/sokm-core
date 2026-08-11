@@ -34,14 +34,21 @@ impl ClassRegistry {
 
     /// Reverse lookup: name → class id.
     pub fn class_for_name(&self, name: &str) -> Option<u32> {
-        self.entries.iter().find(|(_, e)| e.name == name).map(|(&c, _)| c)
+        self.entries
+            .iter()
+            .find(|(_, e)| e.name == name)
+            .map(|(&c, _)| c)
     }
 
     /// Next unoccupied class id (max + 1, or 0 if empty).
     ///
     /// Note: wraps on `u32::MAX` — caller must guard if registry is near saturation.
     pub fn next_available(&self) -> u32 {
-        self.entries.keys().max().map(|m| m.wrapping_add(1)).unwrap_or(0)
+        self.entries
+            .keys()
+            .max()
+            .map(|m| m.wrapping_add(1))
+            .unwrap_or(0)
     }
 
     /// Remove a class entry by id. Returns the previous [`ClassEntry`] if present.
@@ -106,7 +113,8 @@ impl NetworkOntology {
     /// sequentially alongside `ModalNetworkBuilder`.
     pub fn set_modality(&mut self, idx: usize, desc: ModalityDescriptor) {
         if idx >= self.modalities.len() {
-            self.modalities.resize_with(idx + 1, ModalityDescriptor::default);
+            self.modalities
+                .resize_with(idx + 1, ModalityDescriptor::default);
         }
         self.modalities[idx] = desc;
     }
@@ -126,7 +134,10 @@ impl NetworkOntology {
 
     /// Reverse lookup: modality name → `(idx, descriptor)`.
     pub fn modality_by_name(&self, name: &str) -> Option<(usize, &ModalityDescriptor)> {
-        self.modalities.iter().enumerate().find(|(_, d)| d.name == name)
+        self.modalities
+            .iter()
+            .enumerate()
+            .find(|(_, d)| d.name == name)
     }
 
     pub fn describe_class(&self, class: u32) -> String {
@@ -174,7 +185,14 @@ mod tests {
     #[test]
     fn registry_register_get_roundtrip() {
         let mut r = ClassRegistry::default();
-        r.register(1, ClassEntry { name: "facts".into(), description: None, created_tick: 0 });
+        r.register(
+            1,
+            ClassEntry {
+                name: "facts".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert_eq!(r.get(1).unwrap().name, "facts");
         assert!(r.contains(1));
         assert!(!r.contains(2));
@@ -189,7 +207,14 @@ mod tests {
     #[test]
     fn registry_class_for_name() {
         let mut r = ClassRegistry::default();
-        r.register(3, ClassEntry { name: "tasks".into(), description: None, created_tick: 0 });
+        r.register(
+            3,
+            ClassEntry {
+                name: "tasks".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert_eq!(r.class_for_name("tasks"), Some(3));
         assert_eq!(r.class_for_name("missing"), None);
     }
@@ -202,14 +227,24 @@ mod tests {
     #[test]
     fn registry_next_available_nonempty() {
         let mut r = ClassRegistry::default();
-        r.register(5, ClassEntry { name: "x".into(), description: None, created_tick: 0 });
+        r.register(
+            5,
+            ClassEntry {
+                name: "x".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert_eq!(r.next_available(), 6);
     }
 
     #[test]
     fn ontology_add_and_iter() {
         let mut o = NetworkOntology::default();
-        let idx = o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        let idx = o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
         assert_eq!(idx, 0);
         assert_eq!(o.modality_count(), 1);
         let pairs: Vec<_> = o.iter().collect();
@@ -220,8 +255,14 @@ mod tests {
     #[test]
     fn ontology_modality_by_name() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
+        o.add_modality(ModalityDescriptor {
+            name: "semantic".into(),
+            ..Default::default()
+        });
         let (idx, _) = o.modality_by_name("semantic").unwrap();
         assert_eq!(idx, 1);
         assert!(o.modality_by_name("vision").is_none());
@@ -230,15 +271,28 @@ mod tests {
     #[test]
     fn ontology_describe_activation_named() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-        o.classes.register(3, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
+        o.classes.register(
+            3,
+            ClassEntry {
+                name: "bark".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert_eq!(o.describe_activation(0, Some(3)), "audio/bark");
     }
 
     #[test]
     fn ontology_describe_activation_unlabelled() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
         assert_eq!(o.describe_activation(0, None), "audio/unlabelled");
     }
 
@@ -251,7 +305,13 @@ mod tests {
     #[test]
     fn ontology_set_modality_extends_vec() {
         let mut o = NetworkOntology::default();
-        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        o.set_modality(
+            2,
+            ModalityDescriptor {
+                name: "vision".into(),
+                ..Default::default()
+            },
+        );
         assert_eq!(o.modality_count(), 3);
         assert_eq!(o.modality(2).unwrap().name, "vision");
         assert_eq!(o.modality(0).unwrap().name, ""); // default-filled gaps
@@ -260,7 +320,14 @@ mod tests {
     #[test]
     fn registry_remove_does_not_affect_class_id_semantics() {
         let mut r = ClassRegistry::default();
-        r.register(5, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        r.register(
+            5,
+            ClassEntry {
+                name: "bark".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert!(r.contains(5));
         let removed = r.remove(5);
         assert_eq!(removed.unwrap().name, "bark");
@@ -272,7 +339,13 @@ mod tests {
     #[test]
     fn set_modality_fills_gaps_with_default() {
         let mut o = NetworkOntology::default();
-        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        o.set_modality(
+            2,
+            ModalityDescriptor {
+                name: "vision".into(),
+                ..Default::default()
+            },
+        );
         assert_eq!(o.modality_count(), 3);
         // slots 0 and 1 are default (empty name)
         assert_eq!(o.modality(0).unwrap().name, "");
@@ -283,7 +356,10 @@ mod tests {
     #[test]
     fn ontology_describe_activation_empty_name_treated_as_unknown() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor {
+            name: "".into(),
+            ..Default::default()
+        });
         // empty name → falls through to unknown_{idx}
         assert_eq!(o.describe_activation(0, None), "unknown_0/unlabelled");
         assert_eq!(o.describe_activation(0, Some(1)), "unknown_0/class_1");

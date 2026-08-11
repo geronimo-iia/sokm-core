@@ -29,7 +29,13 @@ where
             .filter(|&(_, s)| *s > 0.0)
             .map(|(i, _)| (i, self.graph.kernels().class_opt(i)))
             .collect();
-        ModalityReport::new(activated, report.kernel.grew, report.kernel.newly_extinct, report.kernel.newly_labelled, input.event_time)
+        ModalityReport::new(
+            activated,
+            report.kernel.grew,
+            report.kernel.newly_extinct,
+            report.kernel.newly_labelled,
+            input.event_time,
+        )
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {
@@ -85,9 +91,13 @@ where
     }
 
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport {
-        let report = self
-            .graph
-            .tick(x, input.class, self.e_target, input.event_time, DecayMode::Apply);
+        let report = self.graph.tick(
+            x,
+            input.class,
+            self.e_target,
+            input.event_time,
+            DecayMode::Apply,
+        );
         let activated = report
             .kernel
             .scores
@@ -96,7 +106,13 @@ where
             .filter(|&(_, s)| *s > 0.0)
             .map(|(i, _)| (i, self.graph.graph.kernels().class_opt(i)))
             .collect();
-        ModalityReport::new(activated, report.kernel.grew, report.kernel.newly_extinct, report.kernel.newly_labelled, input.event_time)
+        ModalityReport::new(
+            activated,
+            report.kernel.grew,
+            report.kernel.newly_extinct,
+            report.kernel.newly_labelled,
+            input.event_time,
+        )
     }
 
     fn compact(&mut self) -> Vec<Option<usize>> {

@@ -37,7 +37,9 @@ pub enum KernelConfigError {
     InvalidQ(f64),
     #[error("stm_capacity must be > 0")]
     InvalidStmCapacity,
-    #[error("p1_kernel must be > 0 when set (Some(0) means extinct after zero inactive ticks, almost never intended)")]
+    #[error(
+        "p1_kernel must be > 0 when set (Some(0) means extinct after zero inactive ticks, almost never intended)"
+    )]
     InvalidP1Kernel,
 }
 
@@ -79,7 +81,6 @@ impl KernelConfig {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -147,19 +148,28 @@ mod tests {
 
     #[test]
     fn p1_kernel_zero_is_invalid() {
-        let cfg = KernelConfig { p1_kernel: Some(0), ..KernelConfig::default() };
+        let cfg = KernelConfig {
+            p1_kernel: Some(0),
+            ..KernelConfig::default()
+        };
         assert!(cfg.validate().is_err());
     }
 
     #[test]
     fn p1_kernel_none_is_valid() {
-        let cfg = KernelConfig { p1_kernel: None, ..KernelConfig::default() };
+        let cfg = KernelConfig {
+            p1_kernel: None,
+            ..KernelConfig::default()
+        };
         assert!(cfg.validate().is_ok());
     }
 
     #[test]
     fn label_inherit_threshold_none_is_valid() {
-        let cfg = KernelConfig { label_inherit_threshold: None, ..KernelConfig::default() };
+        let cfg = KernelConfig {
+            label_inherit_threshold: None,
+            ..KernelConfig::default()
+        };
         assert!(cfg.validate().is_ok());
     }
 

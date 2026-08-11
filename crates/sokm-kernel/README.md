@@ -75,7 +75,6 @@ assert_eq!(graph.kernel_count(), 1);
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `simd`  | off | SIMD batch gaussian scoring via `wide::f64x4` (~2.35× at 358d) |
-| `serde` | off | `Serialize`/`Deserialize` for all public types |
 
 ## Benchmarks
 

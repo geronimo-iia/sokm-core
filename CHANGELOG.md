@@ -8,39 +8,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `Modality` trait, `ModalInput`, `ModalityReport` in `sokm` — foundational behavioral contract for any modality implementation
-- `ConfiguredModality<S,K>` in `sokm-kernel` — adapter implementing `Modality` for `KernelGraph` with stored config
-- `impl Modality for EmotionalKernelGraph` in `sokm-emotion` — direct implementation using `emotion.optimal` as `e_target`
-- `EmotionalConfiguredModality<S,K,P>` in `sokm-emotion` — adapter with mutable `e_target` for phase-driven variation (Hoya HA-GRNN training phases)
-- `GestaltKernelGraph::tick` takes single `x: &[f64]` split at `self.dim1` internally — breaking change
-- `GestaltKernelGraph::recall_from(x, src, cfg)` replaces `recall_from_modal1` / `recall_from_modal2` — `src=0` scores modal1 and propagates to modal2, `src=1` scores modal2 and propagates to modal1
-- `ConfiguredGestaltModality` in `sokm-multimodal` — adapter implementing `Modality` for `GestaltKernelGraph` with stored `GestaltConfig`
-- `docs/decisions/0.4.0/`: three decision docs — `modality-trait-in-sokm`, `emotional-configured-modality`, `gestalt-design`
-- `ModalNetwork` in `sokm-multimodal` — synchronous N-modality cross-modal network with arbitrary directed topology; two-phase tick (all modalities first, cross-strengthen after); `recall` and `recall_path` for single- and multi-hop retrieval; `compact` reindexes all cross edges
-- `ModalNetworkBuilder` in `sokm-multimodal` — reconstruction builder for deserialized components (each modality serialises independently; network is not `Serialize`)
-- `NetworkTickReport` — per-tick summary: one `ModalityReport` per modality, `cross_strengthened`, `cross_pruned`
-- Example `modal_network.rs` — three-modality star topology: training, direct recall, two-hop recall, compact
+- `Modality` trait, `ModalInput`, `ModalityReport` in `sokm` — foundational behavioral contract for any modality implementation; `Modality: Send + Sync`
+- `ConfiguredModality<S,K>` in `sokm-kernel`; `EmotionalConfiguredModality<S,K,P>` in `sokm-emotion`; `ConfiguredGestaltModality` in `sokm-multimodal` — `Modality` adapters
+- `impl Modality for EmotionalKernelGraph` — direct `Modality` implementation using `emotion.optimal` as `e_target`
+- `ModalNetwork` in `sokm-multimodal` — N-modality directed topology, two-phase tick, `recall`/`recall_path`, `compact`
+- `ModalNetworkBuilder` — reconstruction builder; `build()` → `Result<ModalNetwork, NetworkBuildError>` (`#[must_use]`); `build_with_ontology()` → `Result<(ModalNetwork, NetworkOntology), NetworkBuildError>`
+- `NetworkTickReport` — `modalities: Vec<ModalityReport>`, `cross_strengthened`, `cross_pruned`, `newly_labelled`
+- `KernelTickParams` — groups `current_tick`, `sokm_cfg`, `kernel_cfg`, `decay` into a single struct; `KernelGraph::tick` takes `&KernelTickParams`
+- `DecayMode::Freeze` — inference-time read-only tick: `sokm::tick` returns immediately with `strengthened=0`, `pruned=0`; no edge mutations
+- `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory class-name layer, serialisable independently of the network
+- `GestaltKernelGraph::dim1()` / `dim2()` — read-only accessors; fields made `pub(crate)` with invariant comment
+- `GestaltKernelGraph::compact_with_map()` — returns `(map1, map2)` index remappings
+- `DefaultKernelStore::touch` — high-water mark semantics: `last_activated` only advances forward, backward ticks silently ignored
+- `KernelConfig::validate()` — rejects `p1_kernel: Some(0)` with typed `InvalidP1Kernel` error
+- `SparseEdgeStore::compact` — handles `pending_not_empty` path correctly
+- Examples: `modal_network.rs`, `taxonomy.rs`, `ontology.rs`, `convergence.rs`, `compact_lifecycle.rs`, `kernel_count.rs`, `memory_footprint.rs`
 
 ### Fixed
 - `top_n`, `recall_from`, `recall`, `recall_path`: `partial_cmp` → `f64::total_cmp` — deterministic sort, correct NaN handling
-- `EmotionalGraphConfig::validate()` now delegates to `SokmConfig::validate()` and `KernelConfig::validate()`
+- `EmotionalGraphConfig::validate()` delegates to `SokmConfig::validate()` and `KernelConfig::validate()`
 - `KernelGraph::tick`: `activated_kernel` fallback to 0 guarded by `debug_assert!`
+- `DefaultKernelStore::touch`: backward-time tick no longer decreases `last_activated` — fixes spurious extinction
 
-### Changed
-- `CrossEdgeStore` internal storage: `weights` + `ticks` fields merged into `edges: HashMap<(usize,usize),(f64,u64)>` — halves HashMap overhead on training path; serde representation is incompatible with 0.3.x serialised data (breaking)
-- `NetworkTickReport` now derives `Clone`
-- `EmotionConfigError` is now `#[non_exhaustive]`; added `Sokm` and `Kernel` variants
-- `sokm-kernel/src/lib.rs`: removed "for direct ECS use" wording from re-export comments
-- `GestaltKernelGraph` now owns `dim1: usize` and `dim2: usize` — passed at construction, not per-tick — breaking change
-- `GestaltConfig` no longer contains `dim1`/`dim2`; derives `Default`
+### Changed (breaking)
+- serde promoted to unconditional dependency across all four crates — remove `features = ["serde"]` from `Cargo.toml`; 43 `cfg_attr` guards removed from source
+- `KernelConfig::p1_kernel: u64` (sentinel `u64::MAX`) → `Option<u64>` (`None` = disabled)
+- `KernelConfig::label_inherit_threshold: u32` (sentinel `u32::MAX`) → `Option<u32>` (`None` = disabled)
+- `CrossSokmConfig::p1: u64` (sentinel `u64::MAX`) → `Option<u64>` (`None` = disabled)
+- `GestaltKernelGraph` owns `dim1`/`dim2` — passed at construction; `GestaltConfig` no longer contains them and derives `Default`
+- `GestaltKernelGraph::tick` takes single `x: &[f64]` split at `dim1` internally
+- `GestaltKernelGraph::recall_from_modal1` / `recall_from_modal2` replace the old unified `recall_from(x, src, cfg)`
+- `impl Modality for GestaltKernelGraph` removed — use `ConfiguredGestaltModality`
+- `CrossEdgeStore`: `weights` + `ticks` merged into `edges: HashMap<(usize,usize),(f64,u64)>` — serde format incompatible with 0.3.x
 - `CrossConfigError::InvalidDim1` and `InvalidDim2` variants removed
-- `impl Modality for GestaltKernelGraph` removed — replaced by `ConfiguredGestaltModality`; `score()` and `kernel_class()` promoted to struct methods
-- `ModalInput.tick` renamed to `ModalInput.event_time` — signals temporal coordinate, not internal counter — breaking change
-- `ModalityReport` gains `event_time: u64` echoed from input — self-contained record for the composition layer
+- `ModalInput.tick` renamed to `ModalInput.event_time`; `ModalityReport` gains `event_time: u64`
+- `NetworkTickReport` derives `Clone`; `EmotionConfigError` is `#[non_exhaustive]`; `Sokm`/`Kernel` variants added
+- `Modality` and `GlobalEmotionPolicy` gain `Send + Sync` supertraits
 
 ### Documentation
-- `docs/algorithm.md`: Eq 4.7 intra-modal strengthen marked `[EXTENSION]`; cross-modal fixed-delta asymmetry documented
-- `docs/invariants.md`: Invariant #12 — birth-tick emotion lag (already present)
+- `docs/decisions/0.4.0/`: 16 decision docs covering all v0.4.0 architectural decisions
+- `docs/algorithm.md`: Eq 4.7 intra-modal strengthen marked `[EXTENSION]`; cross-modal asymmetry documented
+- `docs/theory.md`: approximation error bound — O(θ_k) error, O(1/θ_k²) kernel support
 
 
 ## [0.3.0] - 2026-07-30

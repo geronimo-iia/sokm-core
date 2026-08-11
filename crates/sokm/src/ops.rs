@@ -6,8 +6,7 @@ use crate::store::EdgeStore;
 
 /// Outcome of one sokm tick cycle.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SokmReport {
     /// Total live edge count after decay.
     pub edges_alive: usize,
@@ -16,11 +15,15 @@ pub struct SokmReport {
 }
 
 /// Controls whether decay is applied during a `tick` cycle.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DecayMode {
     #[default]
     Apply,
     Skip,
+    /// Suppresses all edge mutation. `tick` returns immediately with the current
+    /// edge count and zero strengthened/pruned. Safe for inference-time ticks.
+    Freeze,
 }
 
 /// Decay all edge weights by exp(-xi). [Hoya Eq 4.1]
@@ -138,6 +141,8 @@ pub fn propagate_soft<K: Copy + Eq + Hash + Ord>(
 /// When `decay` is `DecayMode::Skip`, the decay step is skipped and `edges_alive` reflects
 /// the current edge count without applying `exp(-xi)` attenuation.
 /// `strengthen` and `prune` always run regardless of `decay`.
+/// When `decay` is `DecayMode::Freeze`, returns immediately with current edge count and
+/// zero strengthened/pruned — no edge state is mutated.
 ///
 /// # Example
 ///
@@ -158,6 +163,13 @@ pub fn tick<K: Copy + Eq + Hash + Ord>(
     cfg: &SokmConfig,
     decay: DecayMode,
 ) -> SokmReport {
+    if decay == DecayMode::Freeze {
+        return SokmReport {
+            edges_alive: store.edge_count(),
+            strengthened: 0,
+            pruned: 0,
+        };
+    }
     let edges_alive = if decay == DecayMode::Skip {
         store.edge_count()
     } else {
@@ -660,6 +672,28 @@ mod tests {
         let report = tick(&mut s, &[], 2, &cfg, DecayMode::Skip);
         // weight must not have decayed
         assert!((s.get_weight(0, 1) - 0.5).abs() < 1e-10);
+        assert_eq!(report.edges_alive, 1);
+    }
+
+    #[test]
+    fn tick_freeze_leaves_weights_unchanged() {
+        let mut s: HashEdgeStore<u32> = HashEdgeStore::new();
+        s.set_weight(0, 1, 0.5);
+        s.touch(0, 1, 1);
+        let cfg = SokmConfig::default();
+        // Freeze with live activations — strengthen must not run
+        tick(&mut s, &[(0, 1.0), (1, 1.0)], 2, &cfg, DecayMode::Freeze);
+        assert!((s.get_weight(0, 1) - 0.5).abs() < 1e-10);
+    }
+
+    #[test]
+    fn tick_freeze_report_has_zero_strengthened_and_pruned() {
+        let mut s: HashEdgeStore<u32> = HashEdgeStore::new();
+        s.set_weight(0, 1, 0.5);
+        let cfg = SokmConfig::default();
+        let report = tick(&mut s, &[(0, 1.0), (1, 1.0)], 1, &cfg, DecayMode::Freeze);
+        assert_eq!(report.strengthened, 0);
+        assert_eq!(report.pruned, 0);
         assert_eq!(report.edges_alive, 1);
     }
 

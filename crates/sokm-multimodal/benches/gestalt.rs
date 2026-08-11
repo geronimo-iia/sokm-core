@@ -247,7 +247,7 @@ fn make_cross_store(n_edges: usize) -> CrossEdgeStore {
 fn make_graph_dense(n: usize, d: usize) -> DefaultGestaltGraph {
     let mut cfg = GestaltConfig::default();
     cfg.cross.require_class_match = false;
-    cfg.cross.p1 = (n * 2) as u64;
+    cfg.cross.p1 = Some((n * 2) as u64);
     let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(), d, d, &cfg);
     // Two passes: all kernels born first, then cross-strengthen saturates
     for i in 0..n {
@@ -262,7 +262,13 @@ fn make_graph_dense(n: usize, d: usize) -> DefaultGestaltGraph {
             .map(|j| (i * d + j) as f64 * 10.0)
             .chain((0..d).map(|j| (i * d + j) as f64 * 20.0))
             .collect();
-        g.tick(&x, Some((i % 8) as u32), (n + i) as u64, &cfg, DecayMode::Apply);
+        g.tick(
+            &x,
+            Some((i % 8) as u32),
+            (n + i) as u64,
+            &cfg,
+            DecayMode::Apply,
+        );
     }
     g
 }
