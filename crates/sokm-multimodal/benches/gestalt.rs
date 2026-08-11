@@ -448,10 +448,10 @@ fn make_modal_network(n: usize, d: usize) -> (ModalNetwork, Vec<Vec<f64>>) {
     net.connect(0, 1);
     net.connect(1, 0);
 
-    // Train n kernels per modality so scoring is non-trivial
+    // Each ConfiguredGestaltModality has dim1=d, dim2=d, so tick expects x of len 2*d.
     for i in 0..n {
-        let x0: Vec<f64> = (0..d).map(|j| (i * d + j) as f64 * 10.0).collect();
-        let x1: Vec<f64> = (0..d).map(|j| (i * d + j) as f64 * 20.0).collect();
+        let x0: Vec<f64> = (0..2 * d).map(|j| (i * d + j) as f64 * 10.0).collect();
+        let x1: Vec<f64> = (0..2 * d).map(|j| (i * d + j) as f64 * 20.0).collect();
         let inputs_t = [
             ModalInput { class: Some((i % 4) as u32), event_time: i as u64 },
             ModalInput { class: Some((i % 4) as u32), event_time: i as u64 },
@@ -459,8 +459,8 @@ fn make_modal_network(n: usize, d: usize) -> (ModalNetwork, Vec<Vec<f64>>) {
         net.tick(&[x0.as_slice(), x1.as_slice()], &inputs_t);
     }
 
-    let x0: Vec<f64> = (0..d).map(|i| i as f64 * 0.001).collect();
-    let x1: Vec<f64> = (0..d).map(|i| i as f64 * 0.002).collect();
+    let x0: Vec<f64> = (0..2 * d).map(|i| i as f64 * 0.001).collect();
+    let x1: Vec<f64> = (0..2 * d).map(|i| i as f64 * 0.002).collect();
     (net, vec![x0, x1])
 }
 
