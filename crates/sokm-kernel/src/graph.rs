@@ -1377,4 +1377,44 @@ mod tests {
             "edge weight must not decay when skip_decay=true"
         );
     }
+
+    #[test]
+    fn backward_time_does_not_extinguish_live_kernel() {
+        // touch() is a high-water mark — backward ticks are silently ignored.
+        // last_activated stays at the peak value, so inactivity is never inflated
+        // by a non-monotonic current_tick. No immediate extinction, no accelerated
+        // future extinction.
+        //
+        // Note: ModalNetwork::tick enforces monotonicity with a debug_assert at
+        // crates/sokm-multimodal/src/graph.rs:134. KernelGraph is the layer below —
+        // it tolerates backward ticks; ModalNetwork is the contract boundary above.
+        let cfg = KernelConfig {
+            p1_kernel: Some(5),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+
+        // Tick 10: kernel 0 grows, last_activated = 10.
+        g.tick(&[1.0], Some(0), &tp(10, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(g.kernels().last_activated(0), 10);
+
+        // Backward tick 5 activates kernel 0 (close input). touch() is a high-water
+        // mark — last_activated must NOT drop to 5.
+        g.tick(&[1.0], Some(0), &tp(5, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(
+            g.kernels().last_activated(0),
+            10,
+            "backward tick must not decrease last_activated"
+        );
+
+        // Forward tick 11: inactivity = 11 - 10 = 1 ≤ p1_kernel=5 → survives.
+        // Without the fix, inactivity would be 11 - 5 = 6 > 5 → spurious extinction.
+        let report = g.tick(&[1000.0], Some(0), &tp(11, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(
+            report.newly_extinct, 0,
+            "backward tick must not accelerate future extinction"
+        );
+        assert!(!g.kernels().is_extinct(0));
+    }
 }
