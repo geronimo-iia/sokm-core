@@ -13,14 +13,15 @@ pub struct KernelConfig {
     pub stm_capacity: usize,
     /// Inactivity extinction period for kernels, in ticks. [Hoya pp. 80–99, Rule 3]
     /// Kernel inactive for > p1_kernel ticks since last_activated is marked extinct.
-    /// Default: u64::MAX — extinction disabled unless caller opts in.
-    /// Must be > 0; use small values (e.g. 1–5) for aggressive extinction.
+    /// `None` = disabled (default). `Some(n)` = extinct after n ticks inactive.
+    /// Must be > 0 when set; use small values (e.g. 1–5) for aggressive extinction.
     /// See `KernelTickReport::newly_extinct` for the per-tick count.
-    pub p1_kernel: u64,
+    #[serde(default)]
+    pub p1_kernel: Option<u64>,
     /// Co-activation count for label inheritance. [Hoya §4.3]
-    /// u32::MAX = disabled (default).
-    #[serde(default = "default_label_inherit_threshold")]
-    pub label_inherit_threshold: u32,
+    /// `None` = disabled (default).
+    #[serde(default)]
+    pub label_inherit_threshold: Option<u32>,
 }
 
 /// Validation error returned by [`KernelConfig::validate`].
@@ -36,7 +37,7 @@ pub enum KernelConfigError {
     InvalidQ(f64),
     #[error("stm_capacity must be > 0")]
     InvalidStmCapacity,
-    #[error("p1_kernel must be > 0 (0 means extinct after one inactive tick, almost never intended)")]
+    #[error("p1_kernel must be > 0 when set (Some(0) means extinct after zero inactive ticks, almost never intended)")]
     InvalidP1Kernel,
 }
 
@@ -48,8 +49,8 @@ impl Default for KernelConfig {
             lambda: 0.7,
             q: 2.67,
             stm_capacity: 16,
-            p1_kernel: u64::MAX,
-            label_inherit_threshold: u32::MAX,
+            p1_kernel: None,
+            label_inherit_threshold: None,
         }
     }
 }
@@ -72,16 +73,13 @@ impl KernelConfig {
         if self.stm_capacity == 0 {
             return Err(KernelConfigError::InvalidStmCapacity);
         }
-        if self.p1_kernel == 0 {
+        if self.p1_kernel == Some(0) {
             return Err(KernelConfigError::InvalidP1Kernel);
         }
         Ok(())
     }
 }
 
-fn default_label_inherit_threshold() -> u32 {
-    u32::MAX
-}
 
 #[cfg(test)]
 mod tests {
@@ -149,8 +147,20 @@ mod tests {
 
     #[test]
     fn p1_kernel_zero_is_invalid() {
-        let cfg = KernelConfig { p1_kernel: 0, ..KernelConfig::default() };
+        let cfg = KernelConfig { p1_kernel: Some(0), ..KernelConfig::default() };
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn p1_kernel_none_is_valid() {
+        let cfg = KernelConfig { p1_kernel: None, ..KernelConfig::default() };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn label_inherit_threshold_none_is_valid() {
+        let cfg = KernelConfig { label_inherit_threshold: None, ..KernelConfig::default() };
+        assert!(cfg.validate().is_ok());
     }
 
     #[test]
