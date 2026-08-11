@@ -52,13 +52,13 @@ Layer 3   sokm-multimodal — Gestalt K³ cross-modal memory
   in isolation.
 - **`sokm-emotion`** — per-kernel emotion variables and global 2D mood state. Wraps `KernelGraph`
   without modifying it. `EmotionalKernelGraph` fields are `pub(crate)` — use accessors.
-  `serde` feature required for snapshot use.
+  `serde` is an unconditional dependency — no feature flag required.
 - **`sokm-multimodal`** — Gestalt K³: two `KernelGraph` modalities coupled via `CrossEdgeStore`
   (directed bipartite, Hebbian lifecycle). `GestaltKernelGraph<S1,S2,K1,K2>`; `DefaultGestaltGraph`
   is the concrete alias. Tick: `modal1.tick` → `modal2.tick` → cross strengthen → decay → prune.
-  Recall: `recall_from_modal1` / `recall_from_modal2`. Cross-modal propagation is \[INFERRED\] —
-  Hoya Eqs. 4.1, 4.3, 4.7 applied cross-modally. `sources()` is O(E) — see `.claude/note-sources-o-e-reverse-scan.md`.
-  `ModalNetworkBuilder::build_with_ontology()` returns `(ModalNetwork, NetworkOntology)`.
+  Recall: `recall_from(x, src, cfg)` — `src=0` for modal1→modal2, `src=1` for modal2→modal1.
+  Cross-modal propagation is \[INFERRED\] — Hoya Eqs. 4.1, 4.3, 4.7 applied cross-modally.
+  `ModalNetworkBuilder::build_with_ontology()` returns `Result<(ModalNetwork, NetworkOntology), NetworkBuildError>`.
   `NetworkTickReport::newly_labelled: Vec<(usize, usize, u32)>` — `(modal_idx, kernel_idx, class)`
   triples aggregated from all modality reports.
 
@@ -154,7 +154,7 @@ cargo clippy --all-targets -- -D warnings          # must pass clean
 cargo doc --workspace --no-deps                    # rustdoc, zero warnings required
 cargo bench --workspace --no-run                   # verify benches compile
 cargo bench -p sokm-kernel --features simd         # SIMD scoring bench
-cargo bench -p sokm-multimodal                     # gestalt_tick, recall_from_modal1/2
+cargo bench -p sokm-multimodal                     # gestalt_tick, recall_from
 cargo publish --dry-run -p sokm                    # pre-release gate
 ```
 
