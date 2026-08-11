@@ -99,6 +99,26 @@ fn bench_propagate_binary(c: &mut Criterion) {
     });
 }
 
+fn bench_strengthen_parametric(c: &mut Criterion) {
+    let cfg = SokmConfig::default();
+    let mut group = c.benchmark_group("strengthen");
+    // active_n = n/10 to keep O(active²) manageable at 10k
+    for &n in &[100usize, 1_000, 10_000] {
+        let active_n = (n / 10).max(2);
+        group.bench_function(format!("{n}nodes_{active_n}active"), |b| {
+            let active: Vec<(usize, f64)> = (0..active_n)
+                .map(|i| (i, 0.5 + (i as f64 * 0.01) % 0.5))
+                .collect();
+            b.iter_batched(
+                || setup_store(n, 5),
+                |mut s| strengthen(black_box(&mut s), black_box(&active), black_box(1), black_box(&cfg)),
+                criterion::BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_tick,
@@ -106,6 +126,7 @@ criterion_group!(
     bench_strengthen,
     bench_prune,
     bench_propagate_soft,
-    bench_propagate_binary
+    bench_propagate_binary,
+    bench_strengthen_parametric,
 );
 criterion_main!(benches);
