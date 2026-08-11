@@ -187,12 +187,19 @@ impl ModalNetwork {
     ///
     /// Must only be called between ticks.
     pub fn compact(&mut self, idx: usize) {
+        // Build identity maps for unchanged modalities before compacting idx.
+        let identity: Vec<Vec<Option<usize>>> = self
+            .modalities
+            .iter()
+            .map(|m| (0..m.kernel_count()).map(Some).collect())
+            .collect();
+
         let map = self.modalities[idx].compact();
 
         for (&(src, dst), cross) in self.cross.iter_mut() {
             match (src == idx, dst == idx) {
-                (true, false) => cross.reindex(&map, &[]),
-                (false, true) => cross.reindex(&[], &map),
+                (true, false) => cross.reindex(&map, &identity[dst]),
+                (false, true) => cross.reindex(&identity[src], &map),
                 (true, true) => cross.reindex(&map, &map),
                 (false, false) => {}
             }
