@@ -242,6 +242,20 @@ mod tests {
     }
 
     #[test]
+    fn touch_does_not_decrease_last_activated() {
+        // High-water mark: a backward tick must be silently ignored.
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0], 1.0, Some(0));
+        store.touch(0, 10);
+        store.touch(0, 5); // backward — must not overwrite
+        assert_eq!(
+            store.last_activated(0),
+            10,
+            "touch() must not decrease last_activated: high-water mark invariant"
+        );
+    }
+
+    #[test]
     fn default_store_msgpack_roundtrip() {
         let mut store = DefaultKernelStore::new();
         store.push(&[1.0, 2.0, 3.0], 0.5, Some(7));
