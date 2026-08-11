@@ -127,7 +127,10 @@ let mut graph: DefaultKernelGraph = KernelGraph::new(HashEdgeStore::default(), &
 let cfg_sokm   = SokmConfig::default();
 let cfg_kernel = KernelConfig::default();
 
-let r = graph.tick(&[1.0, 0.0], Some(1), 0, &cfg_sokm, &cfg_kernel, false);
+use sokm_kernel::KernelTickParams;
+
+let params = KernelTickParams { current_tick: 0, sokm_cfg: &cfg_sokm, kernel_cfg: &cfg_kernel, decay: sokm::DecayMode::Apply };
+let r = graph.tick(&[1.0, 0.0], Some(1), &params);
 assert!(r.grew); // novel input — kernel grown
 ```
 
@@ -165,7 +168,7 @@ let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(),
 g.tick(&[1.0, 0.0, 0.0, 0.0], &[0.0, 1.0, 0.0, 0.0], Some(0), 0, &cfg, DecayMode::Apply);
 
 // recall: modal1 cue → matching modal2 activations via learned cross-edges
-let results = g.recall_from_modal1(&[1.0, 0.0, 0.0, 0.0], &cfg);
+let results = g.recall_from(&[1.0, 0.0, 0.0, 0.0], 0, &cfg); // src=0 → modal1
 ```
 
 See also: [convergence](crates/sokm-multimodal/examples/convergence.rs) — two-class separation across modalities, [compact_lifecycle](crates/sokm-multimodal/examples/compact_lifecycle.rs) — extinct kernel pruning and reindex.
