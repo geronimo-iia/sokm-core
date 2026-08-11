@@ -390,7 +390,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // but does not suppress inheritance. Callers using DecayMode::Skip for bulk import
         // should expect newly_labelled to fire if unlabelled and labelled kernels co-activate.
         let mut newly_labelled: Vec<(usize, u32)> = Vec::new();
-        if kernel_cfg.label_inherit_threshold != u32::MAX {
+        if let Some(threshold) = kernel_cfg.label_inherit_threshold {
             let n = self.kernels.len();
             let excited: Vec<usize> = (0..n)
                 .filter(|&i| {
@@ -414,7 +414,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
                             .entry((i, j))
                             .and_modify(|c| *c += 1)
                             .or_insert(1);
-                        if *count >= kernel_cfg.label_inherit_threshold {
+                        if *count >= threshold {
                             self.kernels.set_class(i, label);
                             self.coactivation_counts.remove(&(i, j));
                             newly_labelled.push((i, label));
@@ -434,11 +434,10 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         // Kernel extinction [Rule 3]
         let mut newly_extinct = 0usize;
-        if kernel_cfg.p1_kernel != u64::MAX {
+        if let Some(p1) = kernel_cfg.p1_kernel {
             for i in 0..self.kernels.len() {
                 if !self.kernels.is_extinct(i)
-                    && current_tick.saturating_sub(self.kernels.last_activated(i))
-                        > kernel_cfg.p1_kernel
+                    && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
                 {
                     self.kernels.mark_extinct(i);
                     newly_extinct += 1;
@@ -916,7 +915,7 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         let cfg = KernelConfig {
-            p1_kernel: 5,
+            p1_kernel: Some(5),
             ..kernel_cfg()
         };
         // tick 1: kernel 0 grows and is activated at tick 1
@@ -932,7 +931,7 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         let cfg = KernelConfig {
-            p1_kernel: 10,
+            p1_kernel: Some(10),
             ..kernel_cfg()
         };
         g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
@@ -949,7 +948,7 @@ mod tests {
         let mut g: KernelGraph<HashEdgeStore<usize>> =
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
         let cfg = KernelConfig {
-            p1_kernel: 1,
+            p1_kernel: Some(1),
             ..kernel_cfg()
         };
         // tick 5: new kernel born, inactivity=0, NOT > 1 → survives
@@ -965,13 +964,13 @@ mod tests {
         let kernel_cfg_grow = KernelConfig {
             theta_k: 2.0, // force growth every tick
             sigma_0: 0.001,
-            p1_kernel: 3,
+            p1_kernel: Some(3),
             ..kernel_cfg()
         };
         let kernel_cfg_normal = KernelConfig {
             theta_k: 0.1,
             sigma_0: 0.001,
-            p1_kernel: 3,
+            p1_kernel: Some(3),
             ..kernel_cfg()
         };
         let sokm_cfg_val = SokmConfig {
@@ -1075,7 +1074,7 @@ mod tests {
     #[test]
     fn labelled_kernel_class_unchanged_by_coactivation() {
         let cfg = KernelConfig {
-            label_inherit_threshold: 2,
+            label_inherit_threshold: Some(2),
             theta_k: 0.99,
             ..kernel_cfg()
         };
@@ -1092,7 +1091,7 @@ mod tests {
     #[test]
     fn newly_labelled_reported_in_tick_report() {
         let cfg = KernelConfig {
-            label_inherit_threshold: 2,
+            label_inherit_threshold: Some(2),
             theta_k: 0.99,
             sigma_0: 1.0,
             ..kernel_cfg()
@@ -1119,7 +1118,7 @@ mod tests {
     #[test]
     fn unlabelled_kernel_does_not_inherit_before_threshold() {
         let cfg = KernelConfig {
-            label_inherit_threshold: 5,
+            label_inherit_threshold: Some(5),
             theta_k: 0.99,
             sigma_0: 1.0,
             ..kernel_cfg()
@@ -1144,7 +1143,7 @@ mod tests {
     #[test]
     fn unlabelled_kernel_inherits_class_after_threshold_coactivations() {
         let cfg = KernelConfig {
-            label_inherit_threshold: 3,
+            label_inherit_threshold: Some(3),
             theta_k: 0.99,
             sigma_0: 1.0,
             ..kernel_cfg()
@@ -1177,7 +1176,7 @@ mod tests {
     #[test]
     fn coactivation_counts_cleared_after_inheritance() {
         let cfg = KernelConfig {
-            label_inherit_threshold: 2,
+            label_inherit_threshold: Some(2),
             theta_k: 0.99,
             sigma_0: 1.0,
             ..kernel_cfg()
@@ -1203,10 +1202,10 @@ mod tests {
         // Use wide sigma so all kernels activate and survive. p1_kernel large enough
         // that kernels 0 and 1 don't go extinct, but kernel 2 does.
         let cfg_grow = KernelConfig {
-            label_inherit_threshold: 10,
+            label_inherit_threshold: Some(10),
             theta_k: 2.0, // always grow
             sigma_0: 1.0,
-            p1_kernel: u64::MAX,
+            p1_kernel: None,
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> =
@@ -1279,7 +1278,7 @@ mod tests {
     #[test]
     fn tick_at_current_tick_zero_new_kernel_survives() {
         let cfg = KernelConfig {
-            p1_kernel: 5,
+            p1_kernel: Some(5),
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
@@ -1341,7 +1340,7 @@ mod tests {
 
     #[test]
     fn newly_labelled_fires_with_decay_mode_skip() {
-        let kcfg = KernelConfig { label_inherit_threshold: 2, ..KernelConfig::default() };
+        let kcfg = KernelConfig { label_inherit_threshold: Some(2), ..KernelConfig::default() };
         let scfg = sokm_cfg();
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &kcfg);
         // Seed: unlabelled at [0.0], labelled at [2.0]
