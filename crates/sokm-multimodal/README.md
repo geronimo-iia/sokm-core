@@ -148,7 +148,6 @@ for (modal_idx, kernel_idx, class) in &report.newly_labelled {
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `serde` | off | `Serialize`/`Deserialize` for all public types |
 | `simd`  | off | SIMD scoring via `sokm-kernel/simd` — **not recommended**: the Rust compiler already applies automatic vectorisation at release optimisation level (LLVM); enabling this feature regresses `gestalt_tick` by 10–23% due to codegen layout changes with no measurable gain on recall. |
 
 ## CrossSokmConfig parameters
@@ -161,7 +160,7 @@ for (modal_idx, kernel_idx, class) in &report.newly_labelled {
 | `w_max` | 1.0 | Maximum edge weight |
 | `min_weight` | 0.001 | Edges below this are pruned each tick |
 | `xi` | 0.01 | Decay factor ξ per tick — weight × exp(−ξ) |
-| `p1` | u64::MAX | Inactivity extinction period in ticks (default: disabled) |
+| `p1` | None | Inactivity extinction period in ticks (`None` = disabled; `Some(n)` = prune after n inactive ticks) |
 | `require_class_match` | true | Only same-class co-activations strengthen; `None`-labelled kernels never strengthen |
 
 ## Benchmarks
@@ -328,8 +327,8 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetworkBuilder::add_modality(...)` | Chain: add a modality |
 | `ModalNetworkBuilder::with_descriptor(ModalityDescriptor)` | Chain: attach descriptor to the last-added modality (must follow `add_modality`) |
 | `ModalNetworkBuilder::restore_cross(src, dst, CrossEdgeStore)` | Chain: restore a serialised edge store |
-| `ModalNetworkBuilder::build()` | Consume builder, return `ModalNetwork` |
-| `ModalNetworkBuilder::build_with_ontology()` | Consume builder, return `(ModalNetwork, NetworkOntology)` |
+| `ModalNetworkBuilder::build()` | Consume builder, return `Result<ModalNetwork, NetworkBuildError>`; `#[must_use]` |
+| `ModalNetworkBuilder::build_with_ontology()` | Consume builder, return `Result<(ModalNetwork, NetworkOntology), NetworkBuildError>` |
 
 ### `GestaltKernelGraph`
 

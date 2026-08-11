@@ -120,14 +120,20 @@ sokm-multimodal = "0.4"     # optional — cross-modal Gestalt K³ memory
 **Kernel layer** — grow and activate kernels:
 
 ```rust
-use sokm::{HashEdgeStore, SokmConfig};
-use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph};
+use sokm::{DecayMode, HashEdgeStore, SokmConfig};
+use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph, KernelTickParams};
 
-let mut graph: DefaultKernelGraph = KernelGraph::new(HashEdgeStore::default(), &KernelConfig::default());
-let cfg_sokm   = SokmConfig::default();
-let cfg_kernel = KernelConfig::default();
+let sokm_cfg   = SokmConfig::default();
+let kernel_cfg = KernelConfig::default();
+let mut graph: DefaultKernelGraph = KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
 
-let r = graph.tick(&[1.0, 0.0], Some(1), 0, &cfg_sokm, &cfg_kernel, false);
+let params = KernelTickParams {
+    current_tick: 0,
+    sokm_cfg: &sokm_cfg,
+    kernel_cfg: &kernel_cfg,
+    decay: DecayMode::Apply,
+};
+let r = graph.tick(&[1.0, 0.0], Some(1), &params);
 assert!(r.grew); // novel input — kernel grown
 ```
 

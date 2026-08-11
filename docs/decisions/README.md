@@ -6,7 +6,7 @@ This file covers decisions intrinsic to the `sokm`, `sokm-kernel`, `sokm-emotion
 `sokm-multimodal` crates. Decisions for upper layers (memory, store, encoder, MCP) are out of
 scope for this repo.
 
-## v0.4.0 — 2026-07-31 / 2026-08-04
+## v0.4.0 — 2026-07-31 / 2026-08-11
 
 ### Architecture
 
@@ -22,6 +22,12 @@ scope for this repo.
 | [kernel-tick-params](0.4.0/kernel-tick-params.md) | `KernelTickParams` groups the 4 constant-per-loop params; `class` stays a direct arg — different lifecycle |
 | [redundant-compute-scores](0.4.0/redundant-compute-scores.md) | Drop two O(N·D) `compute_scores` calls in `GestaltKernelGraph::tick`; use `r1.scores`/`r2.scores` with grown-kernel guard |
 | [gestalt-field-encapsulation](0.4.0/gestalt-field-encapsulation.md) | `modal1`/`modal2`/`cross` made `pub(crate)`; read-only accessors added; `compact_with_map` eliminates duplicated compact sequence |
+| [builder-result-pattern](0.4.0/builder-result-pattern.md) | `ModalNetworkBuilder::build()` → `Result<ModalNetwork, NetworkBuildError>` — typed error instead of panic on misconfiguration |
+| [sentinel-to-option](0.4.0/sentinel-to-option.md) | `p1_kernel`, `label_inherit_threshold`, `CrossSokmConfig::p1` → `Option<T>` — sentinels removed, intent explicit |
+| [send-sync-bounds](0.4.0/send-sync-bounds.md) | `Modality` and `GlobalEmotionPolicy` gain `Send + Sync` supertraits — `Box<dyn Modality>` is thread-safe |
+| [serde-hard-dep](0.4.0/serde-hard-dep.md) | serde promoted to unconditional dependency across all four crates — 43 `cfg_attr` guards removed |
+| [touch-high-water-mark](0.4.0/touch-high-water-mark.md) | `DefaultKernelStore::touch` uses high-water mark — non-monotonic ticks cannot decrease `last_activated` |
+| [decay-mode-freeze](0.4.0/decay-mode-freeze.md) | `DecayMode::Freeze` — inference-time read-only tick; early return with zero strengthen/prune |
 
 ## v0.3.0 — 2026-07-30
 

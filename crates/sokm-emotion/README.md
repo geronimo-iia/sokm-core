@@ -73,7 +73,6 @@ for t in 0..10u64 {
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `serde` | off | `Serialize`/`Deserialize` for all public types |
 | `simd`  | off | SIMD scoring via `sokm-kernel/simd` |
 
 ## Policy types
