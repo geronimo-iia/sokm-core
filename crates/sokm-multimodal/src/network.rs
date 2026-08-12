@@ -225,6 +225,36 @@ impl ModalNetwork {
         }
     }
 
+    /// Run a maintenance pass across all modalities, reindexing cross edges.
+    ///
+    /// For each modality: compact extinct kernels, then merge redundant ones if
+    /// `merge_similar` is configured. Cross edges are reindexed after all modalities
+    /// have been maintained.
+    ///
+    /// No-op when no modality has `merge_similar` configured.
+    /// Must only be called between ticks.
+    pub fn maintain(&mut self) {
+        // Collect identity maps upfront — needed for modalities that don't change.
+        let mut maps: Vec<Vec<Option<usize>>> = self
+            .modalities
+            .iter()
+            .map(|m| (0..m.kernel_count()).map(Some).collect())
+            .collect();
+
+        // Run maintain on each modality; replace identity map if structural change occurred.
+        for (i, modality) in self.modalities.iter_mut().enumerate() {
+            let map = modality.maintain();
+            if !map.is_empty() {
+                maps[i] = map;
+            }
+        }
+
+        // Reindex all cross edges using the collected maps.
+        for (&(src, dst), cross) in self.cross.iter_mut() {
+            cross.reindex(&maps[src], &maps[dst]);
+        }
+    }
+
     /// Recall: score modality `src` with `x`, propagate to `dst` via cross edges.
     ///
     /// Returns `(dst_kernel_idx, score)` sorted descending. Pure — no side effects.
@@ -931,5 +961,73 @@ mod tests {
             ModalInput { class: Some(1), event_time: 30 },
         ];
         net.tick(&[&[9.0f64], &[0.5f64]], &inputs);
+    }
+
+    #[test]
+    fn network_maintain_noop_when_not_configured() {
+        let mut net = ModalNetwork::new(make_cross_cfg());
+        let a = net.add_modality(Box::new(make_modality()));
+        let b = net.add_modality(Box::new(make_modality()));
+        net.connect(a, b);
+
+        for t in 0..10u64 {
+            let inputs = [
+                ModalInput { class: Some(1), event_time: t },
+                ModalInput { class: Some(1), event_time: t },
+            ];
+            net.tick(&[&[1.0f64], &[1.0f64]], &inputs);
+        }
+        let before = net.cross_edge_count(a, b);
+        net.maintain(); // must not panic, must not drop edges
+        assert_eq!(net.cross_edge_count(a, b), before);
+    }
+
+    #[test]
+    fn network_maintain_reindexes_cross_edges() {
+        use sokm_kernel::{KernelConfig, MergeSimilarConfig};
+        use crate::config::GestaltConfig;
+
+        let kernel_cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            ..KernelConfig::default()
+        };
+        let cfg = GestaltConfig { kernel: kernel_cfg.clone(), ..GestaltConfig::default() };
+
+        let make_mod = || ConfiguredModality::<HashEdgeStore<usize>>::new(
+            HashEdgeStore::new(),
+            cfg.sokm.clone(),
+            cfg.kernel.clone(),
+        );
+
+        let mut net = ModalNetwork::new(make_cross_cfg());
+        let a = net.add_modality(Box::new(make_mod()));
+        let b = net.add_modality(Box::new(make_mod()));
+        net.connect(a, b);
+        net.connect(b, a);
+
+        for t in 0..10u64 {
+            let inputs = [
+                ModalInput { class: Some(0), event_time: t },
+                ModalInput { class: Some(0), event_time: t },
+            ];
+            net.tick(&[&[0.0f64], &[0.0f64]], &inputs);
+        }
+        for t in 10..20u64 {
+            let inputs = [
+                ModalInput { class: Some(0), event_time: t },
+                ModalInput { class: Some(0), event_time: t },
+            ];
+            net.tick(&[&[0.05f64], &[0.05f64]], &inputs);
+        }
+
+        net.maintain(); // compact + merge + reindex cross edges — must not panic
+
+        let inputs = [
+            ModalInput { class: Some(0), event_time: 30 },
+            ModalInput { class: Some(0), event_time: 30 },
+        ];
+        net.tick(&[&[0.0f64], &[0.0f64]], &inputs);
     }
 }

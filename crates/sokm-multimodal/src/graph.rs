@@ -245,6 +245,24 @@ where
         (map1, map2)
     }
 
+    /// Like [`compact_with_map`], but also runs `merge_similar` on both modalities if configured.
+    /// Returns `(map1, map2)` — the composed M1∘M2 maps from each modality's `maintain_with_map`.
+    /// Returns `(empty, empty)` when `cfg.kernel.merge_similar` is `None`.
+    ///
+    /// The flat index space is [0..n1) ++ [n1..n1+n2), identical to `compact_with_map`.
+    pub fn maintain_with_map(&mut self, cfg: &GestaltConfig) -> (Vec<Option<usize>>, Vec<Option<usize>>)
+    where
+        S1: Reindex,
+        S2: Reindex,
+    {
+        if cfg.kernel.merge_similar.is_none() {
+            return (Vec::new(), Vec::new());
+        }
+        let map1 = self.modal1.maintain_with_map(&cfg.kernel);
+        let map2 = self.modal2.maintain_with_map(&cfg.kernel);
+        (map1, map2)
+    }
+
     pub fn compact(&mut self) -> (usize, usize)
     where
         S1: Reindex,
