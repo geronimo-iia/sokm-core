@@ -54,6 +54,17 @@ pub struct KernelConfig {
     /// `None` = disabled (default). When `Some`, `maintain()` runs compact then merge_similar.
     #[serde(default)]
     pub merge_similar: Option<MergeSimilarConfig>,
+    /// Importance-weighted extinction threshold. [Forgetron-inspired, B19]
+    ///
+    /// When `Some(t)`, age-only extinction in `tick()` is disabled.
+    /// Instead, `compact_with_importance()` marks kernel `i` extinct when
+    /// `importance(i) / age(i) < t`, where:
+    ///   importance(i) = excitation(i) * (1.0 + intra_edge_sum(i) + cross_hint(i))
+    ///   age(i) = current_tick - birth_tick(i) + 1
+    ///
+    /// `None` = disabled (default). Age-only Rule 3 behaviour unchanged.
+    #[serde(default)]
+    pub importance_threshold: Option<f64>,
 }
 
 /// Validation error returned by [`KernelConfig::validate`].
@@ -91,6 +102,7 @@ impl Default for KernelConfig {
             label_inherit_threshold: None,
             activation_fn: ActivationFn::Gaussian,
             merge_similar: None,
+            importance_threshold: None,
         }
     }
 }
