@@ -13,6 +13,9 @@ pub struct KernelUnit {
     pub last_activated: u64,
     /// True if marked extinct by Rule 3.
     pub extinct: bool,
+    /// Logical tick when this kernel was created. 0 = created at or before tick 0.
+    #[serde(default)]
+    pub birth_tick: u64,
 }
 
 impl KernelUnit {
@@ -25,6 +28,7 @@ impl KernelUnit {
             excitation: 0,
             last_activated: 0,
             extinct: false,
+            birth_tick: 0,
         }
     }
 
