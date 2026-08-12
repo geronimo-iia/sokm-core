@@ -8,29 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `KernelGraph::merge_similar(threshold, w_max)` — greedy O(n²) merge of live redundant kernels; weighted-centroid merge rule; `compact_with_map` called once after all merges; requires `S: Reindex`
-- `KernelGraph::merge_similar_with_map(threshold, w_max)` — variant returning composed index map; `merge_similar` delegates to it
-- `KernelGraph::maintain(cfg)` / `maintain_with_map(cfg)` — caller-driven lifecycle: compact extinct kernels then merge if `cfg.merge_similar` is `Some`; `maintain_with_map` returns composed M1∘M2 index map
-- `MergeSimilarConfig { threshold: f64, w_max: f64 }` in `sokm-kernel` — parameters for maintain pass; validated (both fields must be > 0)
-- `KernelConfig::merge_similar: Option<MergeSimilarConfig>` — `None` by default; `#[serde(default)]` for backwards-compatible deserialization
-- `KernelStore::set_centroid`, `set_sigma`, `set_excitation`, `set_last_activated` — direct-assignment setters required by merge; bypass high-water mark
-- `Modality::maintain(&mut self) -> Vec<Option<usize>>` — trait method; returns index map (empty when no structural change)
-- `ConfiguredModality::maintain`, `EmotionalKernelGraph::maintain`, `EmotionalConfiguredModality::maintain` — delegate to `KernelGraph::maintain_with_map`
-- `GestaltKernelGraph::maintain_with_map(cfg)` — returns `(map1, map2)` composed maps for both modalities
-- `ConfiguredGestaltModality::maintain` — builds flat index map from `(map1, map2)` with modal2 offset
-- `ModalNetwork::maintain()` — maintenance pass across all modalities; reindexes all cross edges via collected maps
-- `KernelGraph::scores_scratch: Vec<f64>` — pre-allocated scratch buffer; `compute_scores_into` writes in-place; single clone at tick end
-- `compute_scores_into(store, x, cfg, out)` — no-alloc variant of `compute_scores`; `fill_scores_simd` writes to caller-supplied slice
+- `KernelGraph::maintain(cfg)` / `maintain_with_map(cfg)` — compact extinct kernels then greedy-merge similar ones (`MergeSimilarConfig`); returns composed M1∘M2 index map
+- `Modality::maintain()` + impls on all modality adapters and `ModalNetwork` — propagates reindex maps through cross edges
+- `compute_scores_into(store, x, cfg, out)` — no-alloc scoring variant; writes into pre-allocated `scores_scratch` on `KernelGraph`
+- `ClassAlignment` / `ClassAlignmentKey` — directed cross-modal class equivalence table; `ModalNetwork::alignment` API; consulted by `cross_strengthen_deltas` when `require_class_match=true`
+- `NetworkOntology` now per-modality: `Vec<ClassRegistry>` internally; `classes_for(modal_idx)` / `classes_for_mut(modal_idx)` accessors
+
+### Changed (breaking)
+- `NetworkOntology.classes` public field removed → use `classes_for(modal_idx)`
+- `cross_strengthen_deltas(modal1, modal2, cfg)` → 6-arg form adding `src`, `dst`, `alignment`
 
 ### Fixed
-- `CrossEdgeStore::strengthen` — one-pass override (B16); eliminates redundant HashMap lookup
+- `CrossEdgeStore::strengthen` — one-pass override, eliminates redundant HashMap lookup
 
 ### Performance
-- `CrossEdgeStore` forward index (B17): `targets()`/`sources()` return `impl Iterator` with zero Vec allocation; 54× speedup on `cross_propagate_soft` at 10k edges
-- `compute_scores` allocation removed (B27): scratch buffer on `KernelGraph` eliminates per-tick Vec; 2–4% improvement on `compute_scores` bench
+- `CrossEdgeStore::targets()`/`sources()` return `impl Iterator` (zero Vec alloc); 54× speedup on `cross_propagate_soft` at 10k edges
+- `compute_scores` per-tick Vec eliminated; 2–4% improvement on bench
 
 ### Documentation
-- `docs/decisions/0.4.0/`: 6 additional Wave 3 decision docs — activation fn, cross-edge forward index, scores scratch buffer, merge-similar, kernel maintain, modal maintain
+- `docs/decisions/0.4.0/`: 8 decision docs (Wave 3: activation fn, forward index, scores scratch, merge-similar, kernel maintain, modal maintain; Wave 4: per-modality-class-registry, class-alignment)
 
 
 ## [0.4.0] — 2026-08-11

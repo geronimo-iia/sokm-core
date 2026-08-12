@@ -25,7 +25,8 @@ This crate is the foundation layer. For kernel units and growth, see
 - **`ClassRegistry`** — human-readable name map for class `u32` ids; advisory, never in hot path
 - **`ClassEntry`** — one named concept: `name`, `description`, `created_tick`
 - **`ModalityDescriptor`** — human-readable metadata for one modality namespace: `name`, `description`, `domain`, `input_dim`
-- **`NetworkOntology`** — index-aligned registry for a `ModalNetwork`: `Vec<ModalityDescriptor>` + `ClassRegistry`; serializable independently of the network
+- **`NetworkOntology`** — index-aligned registry for a `ModalNetwork`: `Vec<ModalityDescriptor>` + per-modality `Vec<ClassRegistry>`; `classes_for(modal_idx)` / `classes_for_mut(modal_idx)` accessors; serializable independently of the network
+- **`ClassAlignment`** / **`ClassAlignmentKey`** — directed cross-modal class equivalence table (`HashSet<ClassAlignmentKey>`); declare `(src_modal, src_class) → (dst_modal, dst_class)` equivalences; consulted by `cross_strengthen_deltas` when `require_class_match=true`
 
 ## Usage
 
@@ -103,7 +104,7 @@ ontology.add_modality(ModalityDescriptor {
     domain: Some("text".into()),
     ..Default::default()
 });
-ontology.classes.register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+ontology.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
 
 // Human-readable activation label
 assert_eq!(ontology.describe_activation(0, Some(1)), "audio/bark");
@@ -213,7 +214,9 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | `ClassEntry` | `{ name: String, description: Option<String>, created_tick: u64 }` |
 | `ClassRegistry` | `register`, `get`, `get_or_name`, `contains`, `class_for_name`, `next_available`, `remove`, `iter`, `len`, `is_empty` |
 | `ModalityDescriptor` | `{ name: String, description: Option<String>, domain: Option<String>, input_dim: Option<usize> }` |
-| `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `classes_for`, `classes_for_mut`, `describe_activation` |
+| `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `classes_for(modal_idx)`, `classes_for_mut(modal_idx)`, `describe_activation` |
+| `ClassAlignment` | directed cross-modal class equivalence table; `insert(src_modal, src_class, dst_modal, dst_class)`, `contains_key`, `iter`; consulted by `cross_strengthen_deltas` when `require_class_match=true` |
+| `ClassAlignmentKey` | `{ src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32 }` |
 
 ## Design notes
 

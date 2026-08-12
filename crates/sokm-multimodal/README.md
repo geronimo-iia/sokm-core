@@ -35,6 +35,7 @@ edges strengthen/decay/prune — prevents intra-tick order dependency.
 - **`GestaltKernelGraph`** — two coupled SOKM modalities, bidirectional recall, O(1) reverse-index
 - **`ModalNetwork`** — N-modality network (`Box<dyn Modality>`), directed topology, `connect(src, dst)`, two-phase tick
 - **`ModalNetwork::maintain()`** — maintenance pass across all modalities (compact → merge_similar → compact) then reindexes all cross edges; caller-driven, not in tick()
+- **`ModalNetwork::set_alignment(Option<ClassAlignment>)`** / **`alignment()`** — attach a `ClassAlignment` table; when set and `require_class_match=true`, `cross_strengthen_deltas` uses it to resolve cross-modal class equivalences instead of raw `u32` equality
 - **`GestaltKernelGraph::maintain_with_map(cfg) -> (map1, map2)`** — maintenance pass for both modalities; returns composed index maps for external reindexing
 - **Cross-modal Hebbian edges** — strengthen on co-activation, decay each tick (`xi`), prune by weight (`min_weight`) or inactivity (`p1`)
 - **Multi-hop recall** — `recall(src, x, dst)` single-hop; `recall_path(x, &[a,b,c])` arbitrary chain
@@ -324,6 +325,8 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetwork::recall_path(x, &[usize])` | Multi-hop recall through a chain of modality indices |
 | `ModalNetwork::compact(idx)` | Compact modality at `idx`; reindexes all cross edges referencing it |
 | `ModalNetwork::maintain()` | Maintenance pass: calls `maintain()` on every modality, then reindexes all cross edges with composed maps |
+| `ModalNetwork::set_alignment(Option<ClassAlignment>)` | Attach a `ClassAlignment` table; when set and `require_class_match=true`, cross-modal strengthen resolves class equivalences via the table instead of raw `u32` equality |
+| `ModalNetwork::alignment()` | Read-only access to the attached `ClassAlignment`, if any |
 | `ModalNetwork::has_connection(src, dst)` | True if the directed edge is registered |
 | `ModalNetwork::connections()` | Iterate over all registered `(src, dst)` pairs |
 | `ModalNetworkBuilder::new(cross_cfg)` | Start builder for reconstruction from serialised components |
@@ -375,6 +378,12 @@ assumption is symmetric learning dynamics. `ModalNetwork` has no such constraint
 **`require_class_match=true` (default):** cross-modal edges form only between same-class kernels.
 `None`-labelled kernels never participate. Set `require_class_match=false` for unsupervised
 cross-modal binding where any two labelled kernels from opposite modalities can co-activate.
+
+**`ClassAlignment` and `require_class_match`:** when modalities label the same concept with different
+`u32` ids, raw equality fails to bind them. Attach a `ClassAlignment` via `set_alignment()` to
+declare explicit equivalences (`audio:1` ↔ `semantic:7`). `cross_strengthen_deltas` consults it
+when `require_class_match=true`. Symmetric binding requires two directed declarations. See
+`docs/cross-modal.md` and `docs/decisions/0.4.0/class-alignment.md`.
 
 **`compact()` must reindex cross edges:** call `compact()` after training phases to reclaim memory.
 In `GestaltKernelGraph`, `compact()` delegates to `compact_with_map()`, which runs both sub-compacts

@@ -76,6 +76,8 @@ Gestalt K³ makes that coupling explicit. Two independent kernel graphs are link
 
 The result is associative memory across sensory channels. Given a cue in one modality, the system propagates through learned cross-edges and recovers activations in the other. It does not look anything up — it reconstructs, from what it has learned to associate.
 
+When two modalities are labelled independently, the same concept may carry different `u32` ids in each. `ClassAlignment` lets you declare explicit cross-modal class equivalences — `audio:1` ↔ `semantic:7` — so cross-edge Hebbian binding binds the right concepts even when the integers disagree. Declare the same equivalence in both directions for symmetric binding.
+
 `sokm-multimodal` implements this layer.
 
 ## When to use
@@ -193,7 +195,7 @@ assert_eq!(registry.next_available(), 2);
 
 let mut ontology = NetworkOntology::default();
 ontology.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-ontology.classes = registry;
+ontology.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
 assert_eq!(ontology.describe_activation(0, Some(1)), "audio/bark");
 assert_eq!(ontology.describe_activation(0, None),    "audio/unlabelled");
 ```

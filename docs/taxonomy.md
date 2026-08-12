@@ -79,7 +79,8 @@ pub struct ModalityDescriptor {
 ### `NetworkOntology`
 
 Index-aligned registry for a `ModalNetwork`. Holds one `ModalityDescriptor` per registered
-modality (by position) and one shared `ClassRegistry`.
+modality (by position) and one `ClassRegistry` **per modality** (private `Vec<ClassRegistry>`).
+`describe_class` has been removed — use `classes_for(modal_idx)` to access a modality's registry.
 
 ```rust
 let mut ontology = NetworkOntology::default();
@@ -93,9 +94,11 @@ let sem_idx = ontology.add_modality(ModalityDescriptor {
     ..Default::default()
 });
 
-ontology.classes.register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+// Per-modality class registry — access via classes_for / classes_for_mut
+ontology.classes_for_mut(audio_idx).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+ontology.classes_for_mut(sem_idx).register(1, ClassEntry { name: "topic".into(), description: None, created_tick: 0 });
 
-// Human-readable output
+// Human-readable output (looks up in the modality's own ClassRegistry)
 ontology.describe_activation(audio_idx, Some(1));   // "audio/bark"
 ontology.describe_activation(audio_idx, None);      // "audio/unlabelled"
 ontology.describe_activation(99, Some(1));           // "unknown_99/bark"  ← never panics
@@ -194,9 +197,12 @@ sokm = { version = "0.4", features = ["serde"] }
 - Kernel centroid or bandwidth computation — unchanged
 - `ClassRegistry` contents are never read by any hot path
 
-## Future: `ClassAlignment`
+## `ClassAlignment` — cross-modal class equivalences
 
-`require_class_match` uses raw `u32` equality. If two independently-labelled modalities diverge
-in their numbering (`audio:1=dog`, `semantic:1=vehicle`), cross edges will bind the wrong
-concepts. A future `ClassAlignment` table will allow declaring explicit cross-modality
-equivalences. See `docs/improvements/2026-08-04-class-alignment.md`.
+`require_class_match` uses raw `u32` equality by default. If two independently-labelled
+modalities diverge in their numbering (`audio:1=dog`, `semantic:1=vehicle`), cross edges
+will bind the wrong concepts.
+
+`ClassAlignment` solves this: declare directed equivalences so `cross_strengthen_deltas`
+consults the table when `require_class_match=true`. See `docs/cross-modal.md` for the
+full API and `docs/decisions/0.4.0/class-alignment.md` for the design rationale.

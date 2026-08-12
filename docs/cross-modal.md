@@ -194,6 +194,69 @@ Differences from `compact(idx)`:
 After `maintain()` returns, all cross-edge kernel indices are valid for the new layout.
 See invariants #13–15 in `docs/invariants.md` and `docs/composition.md` for the lifecycle pattern.
 
+## `ClassAlignment` — directed class equivalence table
+
+### The problem
+
+`require_class_match` fires on raw `u32` equality. Two independently-labelled modalities can
+assign different integers to the same concept: `audio:1=dog`, `semantic:7=dog`. With raw
+equality, no cross edge ever forms between them even though they describe the same thing.
+
+### The solution
+
+`ClassAlignment` is a `HashSet<ClassAlignmentKey>` where each key records a directed
+equivalence:
+
+```rust
+pub struct ClassAlignmentKey {
+    pub src_modal: usize,
+    pub src_class: u32,
+    pub dst_modal: usize,
+    pub dst_class: u32,
+}
+```
+
+When a `ClassAlignment` is attached to a `ModalNetwork` via `set_alignment()`, the
+`cross_strengthen_deltas` function (now 6-arg: `modal1, modal2, cfg, src, dst, alignment`)
+consults it: a pair `(src_modal, src_class)` → `(dst_modal, dst_class)` is treated as a
+class match for the purpose of Hebbian strengthen, even if the raw integers differ.
+
+### Declaring equivalences
+
+```rust
+use sokm::{ClassAlignment, ClassAlignmentKey};
+
+let mut alignment = ClassAlignment::default();
+
+// audio:1 (dog) is equivalent to semantic:7 (dog) — directed: audio → semantic
+alignment.insert(ClassAlignmentKey { src_modal: 0, src_class: 1, dst_modal: 1, dst_class: 7 });
+
+// For symmetric binding, declare both directions
+alignment.insert(ClassAlignmentKey { src_modal: 1, src_class: 7, dst_modal: 0, dst_class: 1 });
+
+net.set_alignment(Some(alignment));
+```
+
+Direction matters: a key `(src_modal=0, src_class=1, dst_modal=1, dst_class=7)` only applies
+when strengthening the edge from modality 0 → modality 1. For the reverse direction (1 → 0),
+declare a separate key. This lets you model asymmetric concept relationships.
+
+### Interaction with `require_class_match`
+
+When `require_class_match=false`, the alignment table is ignored — all co-activations strengthen.
+
+When `require_class_match=true` (default) and an alignment is attached:
+1. First, raw `u32` equality is checked (fast path).
+2. If that fails, the alignment table is consulted.
+3. A match in either step triggers strengthen.
+
+When no alignment is attached, behaviour is identical to before: raw equality only.
+
+`ClassAlignment` is serialisable independently (same pattern as `NetworkOntology` — store it
+separately and attach at load time).
+
+See `docs/decisions/0.4.0/class-alignment.md` for the design rationale.
+
 ## Serialization pattern
 
 `CrossEdgeStore` is serializable (with `serde` feature). The topology is not stored
