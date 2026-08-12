@@ -81,6 +81,14 @@ pub trait Modality: Send + Sync {
     /// Returns the old→new index map. Must only be called between ticks.
     fn compact(&mut self) -> Vec<Option<usize>>;
 
+    /// Run a maintenance pass: compact extinct kernels, then merge redundant ones if configured.
+    ///
+    /// Returns the old→new index map (same contract as `compact`). Returns an empty vec
+    /// when no structural change occurred (i.e. `merge_similar` is `None` in config).
+    ///
+    /// Must only be called between ticks. Scheduling is the caller's responsibility.
+    fn maintain(&mut self) -> Vec<Option<usize>>;
+
     /// Current kernel count (including extinct, before compact).
     fn kernel_count(&self) -> usize;
 
