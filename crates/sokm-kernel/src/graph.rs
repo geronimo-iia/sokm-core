@@ -37,6 +37,27 @@ pub struct KernelTickReport {
 ))]
 /// Convenience wrapper: kernel store + `EdgeStore<usize>` + Stm in one struct.
 ///
+/// # Example
+///
+/// ```rust
+/// # use sokm::{DecayMode, HashEdgeStore, SokmConfig};
+/// # use sokm_kernel::{KernelConfig, KernelGraph, KernelTickParams};
+/// let kernel_cfg = KernelConfig::default();
+/// # let sokm_cfg = SokmConfig::default();
+/// let mut graph: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(
+///     HashEdgeStore::default(),
+///     &kernel_cfg,
+/// );
+/// let params = KernelTickParams {
+///     current_tick: 0,
+///     sokm_cfg: &sokm_cfg,
+///     kernel_cfg: &kernel_cfg,
+///     decay: DecayMode::Apply,
+/// };
+/// let report = graph.tick(&[1.0, 0.0, 0.5], Some(1), &params);
+/// assert!(report.grew);
+/// ```
+///
 /// # When to use
 /// Standalone use and tests. SAA/Bevy ECS systems call `KernelUnit`,
 /// `activation::gaussian`, `should_grow_direct`, `Stm::update` directly — they do
