@@ -72,6 +72,15 @@ where
         self.graph.compact_with_map()
     }
 
+    fn compact_with_importance(
+        &mut self,
+        hints: &[f64],
+        current_tick: u64,
+    ) -> Vec<Option<usize>> {
+        self.graph
+            .compact_with_importance(hints, current_tick, self.kernel_cfg.importance_threshold)
+    }
+
     fn maintain(&mut self) -> Vec<Option<usize>> {
         self.graph.maintain_with_map(&self.kernel_cfg)
     }

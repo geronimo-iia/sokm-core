@@ -244,6 +244,25 @@ impl ModalNetwork {
     ///
     /// Must only be called between ticks.
     pub fn compact(&mut self, idx: usize) {
+        // Compute cross-edge weight hints for modality idx.
+        // hints[k] = sum of all cross-edge weights incident to kernel k in modality idx.
+        let n = self.modalities[idx].kernel_count();
+        // Each modality has its own clock — last_event_time[idx] is the per-modality tick.
+        let current_tick = self.last_event_time[idx];
+        let mut hints = vec![0.0f64; n];
+        for (&(src, dst), cross) in &self.cross {
+            if src == idx {
+                for (k, hint) in hints.iter_mut().enumerate() {
+                    *hint += cross.targets(k).iter().map(|(_, w)| *w).sum::<f64>();
+                }
+            }
+            if dst == idx {
+                for (k, hint) in hints.iter_mut().enumerate() {
+                    *hint += cross.sources(k).iter().map(|(_, w)| *w).sum::<f64>();
+                }
+            }
+        }
+
         // Build identity maps for unchanged modalities before compacting idx.
         let identity: Vec<Vec<Option<usize>>> = self
             .modalities
@@ -251,7 +270,7 @@ impl ModalNetwork {
             .map(|m| (0..m.kernel_count()).map(Some).collect())
             .collect();
 
-        let map = self.modalities[idx].compact();
+        let map = self.modalities[idx].compact_with_importance(&hints, current_tick);
 
         for (&(src, dst), cross) in self.cross.iter_mut() {
             match (src == idx, dst == idx) {

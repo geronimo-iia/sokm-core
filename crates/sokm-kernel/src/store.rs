@@ -40,6 +40,12 @@ pub trait KernelStore {
     /// Called by KernelGraph::tick immediately after incr_excitation.
     fn touch(&mut self, i: usize, tick: u64);
 
+    /// Logical tick when kernel `i` was created. Returns 0 for old kernels without birth_tick.
+    fn birth_tick(&self, i: usize) -> u64;
+
+    /// Record the birth tick for kernel `i`. Called once at grow() time.
+    fn set_birth_tick(&mut self, i: usize, tick: u64);
+
     /// Append a new kernel. New index equals `len()` before the call.
     /// `class` is `None` for an unlabelled kernel.
     fn push(&mut self, centroid: &[f64], sigma: f64, class: Option<u32>);
@@ -137,6 +143,12 @@ impl KernelStore for DefaultKernelStore {
         if tick > self.kernels[i].last_activated {
             self.kernels[i].last_activated = tick;
         }
+    }
+    fn birth_tick(&self, i: usize) -> u64 {
+        self.kernels[i].birth_tick
+    }
+    fn set_birth_tick(&mut self, i: usize, tick: u64) {
+        self.kernels[i].birth_tick = tick;
     }
     fn set_centroid(&mut self, i: usize, centroid: &[f64]) {
         self.kernels[i].centroid.clear();

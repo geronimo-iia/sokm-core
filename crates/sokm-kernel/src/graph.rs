@@ -357,9 +357,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         let grew = !any_excited;
         if grew {
             grow(&mut self.kernels, x, kernel_cfg, class);
-            // scores_scratch was computed before growth; new kernel (len-1) is not in it — handled below
-            // Newly grown kernel is born active at current_tick.
-            self.kernels.touch(self.kernels.len() - 1, current_tick);
+            let new_idx = self.kernels.len() - 1;
+            self.kernels.touch(new_idx, current_tick);
+            self.kernels.set_birth_tick(new_idx, current_tick);
             #[cfg(feature = "simd")]
             {
                 self.cache_valid = false;
@@ -470,8 +470,10 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         self.prop_touched.clear();
 
         // Kernel extinction [Rule 3]
+        // When importance_threshold is set, extinction moves to compact_with_importance()
+        // so age-only check is skipped here.
         let mut newly_extinct = 0usize;
-        if let Some(p1) = kernel_cfg.p1_kernel {
+        if let Some(p1) = kernel_cfg.p1_kernel.filter(|_| kernel_cfg.importance_threshold.is_none()) {
             for i in 0..self.kernels.len() {
                 if !self.kernels.is_extinct(i)
                     && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
@@ -550,6 +552,50 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             self.scores_scratch.resize(self.kernels.len(), 0.0);
         }
         map
+    }
+
+    /// Compact with importance-weighted extinction.
+    ///
+    /// When `importance_threshold` is `Some(t)`, marks all live kernels with
+    /// `importance(i) / age(i) < t` as extinct before running `compact_with_map()`.
+    ///
+    /// `importance(i) = excitation(i) * (1.0 + intra_edge_sum(i) + hints[i])`
+    /// `age(i) = current_tick - birth_tick(i) + 1`
+    ///
+    /// When `importance_threshold` is `None`, delegates to `compact_with_map()` directly.
+    ///
+    /// # INVARIANT: must only be called between ticks, same contract as compact_with_map().
+    pub fn compact_with_importance(
+        &mut self,
+        hints: &[f64],
+        current_tick: u64,
+        importance_threshold: Option<f64>,
+    ) -> Vec<Option<usize>>
+    where
+        S: Reindex,
+    {
+        if let Some(threshold) = importance_threshold {
+            for i in 0..self.kernels.len() {
+                if self.kernels.is_extinct(i) {
+                    continue;
+                }
+                let excitation = self.kernels.excitation(i) as f64;
+                let intra_sum: f64 = self
+                    .edges
+                    .neighbors(i)
+                    .iter()
+                    .map(|(_, w)| w)
+                    .sum();
+                let hint = hints.get(i).copied().unwrap_or(0.0);
+                let importance = excitation * (1.0 + intra_sum + hint);
+                let birth = self.kernels.birth_tick(i);
+                let age = current_tick.saturating_sub(birth) + 1;
+                if importance / (age as f64) < threshold {
+                    self.kernels.mark_extinct(i);
+                }
+            }
+        }
+        self.compact_with_map()
     }
 
     fn merge_kernels(&mut self, i: usize, j: usize, w_max: f64) {
@@ -2451,5 +2497,153 @@ mod tests {
             0,
             "edge must be pruned by inactivity despite DecayMode::Skip"
         );
+    }
+
+    #[test]
+    fn importance_threshold_none_preserves_age_only() {
+        // With importance_threshold=None, tick() still fires age-only extinction.
+        let cfg = KernelConfig {
+            p1_kernel: Some(5),
+            importance_threshold: None,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+
+        // Tick 1: kernel 0 grows, last_activated=1
+        g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+
+        // Tick 7: inactivity = 7-1=6 > p1_kernel=5 → age-only extinction fires in tick()
+        let report = g.tick(
+            &[1000.0],
+            Some(0),
+            &tp(7, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
+        assert_eq!(report.newly_extinct, 1, "age-only check must still fire with importance_threshold=None");
+        assert!(g.kernels().is_extinct(0));
+
+        // compact_with_importance with threshold=None behaves exactly like compact()
+        let n = g.kernel_count();
+        let hints = vec![0.0f64; n];
+        let map = g.compact_with_importance(&hints, 7, None);
+        // kernel 0 was already extinct — must appear as None in map
+        assert_eq!(map[0], None);
+    }
+
+    #[test]
+    fn high_importance_kernel_survives_past_p1() {
+        // Kernel with high excitation survives past p1_kernel when importance_threshold is set.
+        // importance(0)/age(0) = 20/(30-1+1) = 20/30 ≈ 0.667 >= threshold=0.5 → survives.
+        let cfg = KernelConfig {
+            p1_kernel: Some(5),
+            importance_threshold: Some(0.5),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+
+        // Tick 1: kernel 0 grows, birth_tick=1
+        let r = g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert!(r.grew);
+
+        // Activate kernel 0 repeatedly to build excitation
+        for t in 2..=20u64 {
+            g.tick(&[1.0], Some(0), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
+        }
+        // kernel 0: excitation >= 20, birth_tick=1, last_activated=20
+
+        // Advance to tick 30 without activating kernel 0 (distant input).
+        // With importance_threshold set, age-only check must NOT fire in tick().
+        for t in 21..=30u64 {
+            g.tick(&[9999.0], Some(0), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
+        }
+        assert!(
+            !g.kernels().is_extinct(0),
+            "age-only check must not fire when importance_threshold is set"
+        );
+
+        // compact_with_importance at tick 30, no cross-edge hints
+        let hints = vec![0.0f64; g.kernel_count()];
+        g.compact_with_importance(&hints, 30, cfg.importance_threshold);
+        assert!(
+            !g.kernels().is_extinct(0),
+            "high-importance kernel must survive compact_with_importance"
+        );
+    }
+
+    #[test]
+    fn low_importance_kernel_extincted_before_p1() {
+        // Isolated kernel (excitation=1, no edges, no hints).
+        // At current_tick=10, birth_tick=1: age=10, importance=1*(1+0+0)=1.
+        // importance/age = 1/10 = 0.1 < threshold=0.5 → extinct.
+        let cfg = KernelConfig {
+            p1_kernel: Some(100), // large so age-only check does not fire
+            importance_threshold: Some(0.5),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+
+        // Tick 1: kernel 0 grows, excitation=1, birth_tick=1
+        let r = g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert!(r.grew);
+        let k = r.activated_kernel;
+
+        // Advance to tick 10 without activating kernel k (large p1 so no age-only extinction)
+        for t in 2..=10u64 {
+            // far_cfg clones cfg, so importance_threshold=Some(0.5) is still set — intentional.
+            // age-only check is gated off (importance_threshold.is_some()), and extinction is
+            // handled by the compact_with_importance call below, not inside tick().
+            let far_cfg = KernelConfig {
+                theta_k: 0.001, // any input excites existing kernel — no growth
+                ..cfg.clone()
+            };
+            g.tick(&[9999.0], Some(0), &tp(t, &sokm_cfg(), &far_cfg, DecayMode::Apply));
+        }
+        // kernel k must still be live (large p1)
+        assert!(!g.kernels().is_extinct(k));
+
+        // compact_with_importance at tick 10: importance/age = 1/10 = 0.1 < 0.5
+        let hints = vec![0.0f64; g.kernel_count()];
+        let map = g.compact_with_importance(&hints, 10, cfg.importance_threshold);
+        assert_eq!(
+            map[k], None,
+            "low-importance kernel must be removed by compact_with_importance"
+        );
+    }
+
+    #[test]
+    fn compact_with_importance_hints_zero_is_identity() {
+        // compact_with_importance with threshold=None and all-zero hints produces
+        // the same result as compact(): same removed count, same map.
+        let cfg = KernelConfig {
+            p1_kernel: Some(3),
+            importance_threshold: None,
+            ..kernel_cfg()
+        };
+        let sokm = sokm_cfg();
+
+        // Build graph a: will use compact()
+        let mut ga: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Build graph b: will use compact_with_importance(zeros, tick, None)
+        let mut gb: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg);
+
+        // Same setup for both
+        for g in [&mut ga, &mut gb] {
+            g.tick(&[1.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+            // Tick 6: inactivity = 5 > p1=3 → kernel 0 goes extinct in tick()
+            g.tick(&[999.0], Some(0), &tp(6, &sokm, &cfg, DecayMode::Apply));
+            assert!(g.kernels().is_extinct(0));
+        }
+
+        let map_a = ga.compact_with_map();
+        let n = gb.kernel_count();
+        let hints = vec![0.0f64; n];
+        let map_b = gb.compact_with_importance(&hints, 6, None);
+
+        assert_eq!(map_a, map_b, "zero-hints compact_with_importance must match compact_with_map");
+        assert_eq!(ga.kernel_count(), gb.kernel_count());
     }
 }
