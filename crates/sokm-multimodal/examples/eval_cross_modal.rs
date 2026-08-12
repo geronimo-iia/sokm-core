@@ -77,17 +77,91 @@ fn make_dataset(rng: &mut Rng) -> Vec<([f64; DIM], [f64; DIM], u32)> {
     v
 }
 
+// ─── Network ─────────────────────────────────────────────────────────────────
+//
+// sigma_0=0.5, theta_k=0.15: discriminative memory regime for D=8.
+// Default sigma_0=1.0 gives inter-cluster score≈0.58 >> any reasonable theta_k,
+// so no separate kernel per class ever grows (novelty gate never fires).
+// At sigma_0=0.5: inter-cluster score≈0.115 < theta_k=0.15 → kernel grows.
+// Intra-cluster score at 2σ_data=0.4: exp(-0.4²/0.5) ≈ 0.73 >> theta_k → activates.
+// Capacity=63 at (σ=0.5, θ_k=0.15) per docs/theory.md §2. Sufficient for 10 classes.
+
+fn build_net() -> (ModalNetwork, usize, usize) {
+    let cfg = GestaltConfig {
+        kernel: KernelConfig {
+            sigma_0: 0.5,
+            theta_k: 0.15,
+            ..KernelConfig::default()
+        },
+        cross: CrossSokmConfig { require_class_match: true, ..CrossSokmConfig::default() },
+        ..GestaltConfig::default()
+    };
+    let make = || {
+        ConfiguredModality::<HashEdgeStore<usize>>::new(
+            HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone()
+        )
+    };
+    let mut net = ModalNetwork::new(cfg.cross);
+    let m0 = net.add_modality(Box::new(make()));
+    let m1 = net.add_modality(Box::new(make()));
+    net.connect(m0, m1).unwrap();
+    net.connect(m1, m0).unwrap();
+    (net, m0, m1)
+}
+
+// ─── Training ────────────────────────────────────────────────────────────────
+//
+// Accumulate kernel→class from ModalityReport.activated each tick.
+// activated: Vec<(kernel_idx, Option<u32>)> — class_opt is set at kernel grow()
+// time from ModalInput::class, so all trained kernels appear here with their label.
+// DO NOT use newly_labelled — that only fires for the label-inheritance mechanism
+// (unlabelled kernels co-activating with labelled ones), not for initial creation.
+
+fn train(
+    net: &mut ModalNetwork,
+    samples: &[([f64; DIM], [f64; DIM], u32)],
+    kernel_class: &mut HashMap<(usize, usize), u32>,
+) {
+    let mut t = 0u64;
+    for _epoch in 0..N_EPOCHS {
+        for (x1, x2, cls) in samples {
+            let inputs = [
+                ModalInput { class: Some(*cls), event_time: t },
+                ModalInput { class: Some(*cls), event_time: t },
+            ];
+            let report = net.tick(&[x1.as_slice(), x2.as_slice()], &inputs);
+            for (mi, mr) in report.modalities.iter().enumerate() {
+                for &(ki, cls_opt) in &mr.activated {
+                    if let Some(c) = cls_opt {
+                        kernel_class.insert((mi, ki), c);
+                    }
+                }
+            }
+            t += 1;
+        }
+    }
+}
+
 fn main() {
     let mut rng = Rng::new(42);
     let dataset = make_dataset(&mut rng);
-
-    let mut class_counts = [0usize; N_CLASSES as usize];
-    for &(_, _, c) in &dataset[..N_TRAIN] {
-        class_counts[c as usize] += 1;
-    }
+    let (train_set, _test_set) = dataset.split_at(N_TRAIN);
 
     println!("B23 Cross-Modal Retrieval Benchmark");
     println!("  {N_PAIRS} pairs  {N_TRAIN} train  {} test  {N_CLASSES} classes  D={DIM}  sigma={SIGMA}",
         dataset.len() - N_TRAIN);
-    println!("  train class distribution: {:?}", class_counts);
+
+    let (mut net, m0, m1) = build_net();
+    let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
+
+    train(&mut net, train_set, &mut kernel_class);
+
+    println!(
+        "  m0 kernels={}  m1 kernels={}  edges 0→1={}  edges 1→0={}  labelled kernels={}",
+        net.kernel_count(m0),
+        net.kernel_count(m1),
+        net.cross_edge_count(m0, m1),
+        net.cross_edge_count(m1, m0),
+        kernel_class.len(),
+    );
 }
