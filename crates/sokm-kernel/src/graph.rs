@@ -2233,4 +2233,37 @@ mod tests {
             "scores_scratch must be empty after deserialise (serde skip)"
         );
     }
+
+    #[test]
+    fn decaymode_skip_does_not_suppress_prune() {
+        // SokmConfig::p1 governs inactivity prune (not KernelConfig::p1_kernel).
+        // DecayMode::Skip skips decay but prune always runs — this test pins that invariant.
+        let sokm_cfg = SokmConfig {
+            p1: 5,
+            w_max: 10.0,
+            ..SokmConfig::default()
+        };
+        let kernel_cfg = KernelConfig {
+            theta_k: 0.99,
+            ..KernelConfig::default()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &kernel_cfg);
+
+        // Tick 1a: grow kernel 0 at [0.0].
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        // Tick 1b: input [0.15], gaussian([0.15],[0.0],1.0)=exp(-0.0225)≈0.978 < theta_k=0.99
+        //   → no kernel excited → kernel 1 grows at [0.15].
+        //   direct_activated=[(0,0.978),(1,1.0)], same-class → strengthen fires,
+        //   edge (0,1) created with last_active=1.
+        g.tick(&[0.15], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        assert_eq!(g.edge_count(), 1, "setup: edge (0,1) must exist after co-activation at tick 1");
+
+        // Tick 7: input [1000.0], DecayMode::Skip.
+        //   Kernels at [0.0] and [0.15] score exp(-1e6) = 0.0 → not in direct_activated.
+        //   Edge (0,1) is not touched; inactivity = 7-1 = 6 > p1=5 → pruned by prune().
+        //   Decay is skipped but prune still runs — this is the invariant under test.
+        g.tick(&[1000.0], Some(0), &tp(7, &sokm_cfg, &kernel_cfg, DecayMode::Skip));
+        assert_eq!(g.edge_count(), 0, "edge must be pruned by inactivity despite DecayMode::Skip");
+    }
 }
