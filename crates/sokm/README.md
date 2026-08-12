@@ -213,7 +213,7 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | `ClassEntry` | `{ name: String, description: Option<String>, created_tick: u64 }` |
 | `ClassRegistry` | `register`, `get`, `get_or_name`, `contains`, `class_for_name`, `next_available`, `remove`, `iter`, `len`, `is_empty` |
 | `ModalityDescriptor` | `{ name: String, description: Option<String>, domain: Option<String>, input_dim: Option<usize> }` |
-| `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `describe_class`, `describe_activation` |
+| `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `classes_for`, `classes_for_mut`, `describe_activation` |
 
 ## Design notes
 
