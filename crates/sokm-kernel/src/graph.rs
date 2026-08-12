@@ -1,6 +1,6 @@
 use sokm::{DecayMode, EdgeStore, Reindex, SokmConfig, SokmReport};
 
-use crate::config::{KernelConfig, MergeSimilarConfig};
+use crate::config::KernelConfig;
 use crate::growth::{compute_scores, compute_scores_into, grow};
 use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
@@ -11,7 +11,6 @@ fn euclidean_dist(a: &[f64], b: &[f64]) -> f64 {
 
 /// Report from one KernelGraph tick cycle.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct KernelTickReport {
     /// True if a new kernel was added this tick.
     pub grew: bool,
@@ -534,8 +533,8 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         let d = self.kernels.centroid(i).len();
         let mut new_centroid = vec![0.0; d];
-        for k in 0..d {
-            new_centroid[k] = (w_i * self.kernels.centroid(i)[k] + w_j * self.kernels.centroid(j)[k]) / total;
+        for (k, val) in new_centroid.iter_mut().enumerate().take(d) {
+            *val = (w_i * self.kernels.centroid(i)[k] + w_j * self.kernels.centroid(j)[k]) / total;
         }
 
         let dist = euclidean_dist(self.kernels.centroid(i), self.kernels.centroid(j));

@@ -32,7 +32,6 @@ use sokm_kernel::{
 /// }
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
 pub struct GestaltTickReport {
     pub modal1: KernelTickReport,
     pub modal2: KernelTickReport,

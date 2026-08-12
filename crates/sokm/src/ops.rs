@@ -5,7 +5,6 @@ use crate::config::SokmConfig;
 use crate::store::EdgeStore;
 
 /// Outcome of one sokm tick cycle.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SokmReport {
     /// Total live edge count after decay.
@@ -15,7 +14,6 @@ pub struct SokmReport {
 }
 
 /// Controls whether decay is applied during a `tick` cycle.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DecayMode {
     #[default]

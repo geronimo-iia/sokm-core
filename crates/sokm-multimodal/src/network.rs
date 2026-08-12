@@ -7,7 +7,6 @@ use crate::cross::{CrossEdgeStore, CrossStore, cross_propagate_soft, cross_stren
 
 /// Per-tick summary for the full network.
 #[derive(Clone)]
-#[non_exhaustive]
 pub struct NetworkTickReport {
     /// One report per modality, in registration order.
     pub modalities: Vec<ModalityReport>,

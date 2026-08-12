@@ -15,10 +15,6 @@ pub struct ModalInput {
 /// and recall calls `score()` directly (pure, no tick). At 10k kernels a dense
 /// `Vec<f64>` per tick with no consumer is pure waste.
 ///
-/// This struct is `#[non_exhaustive]` — external crates must construct it via
-/// [`ModalityReport::new`] rather than struct literal syntax. This allows adding fields
-/// in future minor versions without a breaking change.
-///
 /// # Example
 ///
 /// ```rust
@@ -27,7 +23,6 @@ pub struct ModalInput {
 /// assert!(r.newly_labelled.is_empty());
 /// ```
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub struct ModalityReport {
     /// Activated kernels with their class labels. Sparse — score > 0.0 only.
     pub activated: Vec<(usize, Option<u32>)>,

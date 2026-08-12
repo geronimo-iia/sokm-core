@@ -30,7 +30,6 @@ impl Default for EmotionConfig {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
 pub enum EmotionConfigError {
     #[error("lambda_e must be in [0, 1], got {0}")]
     InvalidLambdaE(f64),

@@ -14,7 +14,6 @@ use crate::{
 };
 
 /// Report from one emotional SOKM tick.
-#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct EmotionalTickReport {
     /// Underlying KernelGraph tick report.
