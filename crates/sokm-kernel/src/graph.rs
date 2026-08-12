@@ -1,7 +1,7 @@
 use sokm::{DecayMode, EdgeStore, Reindex, SokmConfig, SokmReport};
 
 use crate::config::KernelConfig;
-use crate::growth::{compute_scores, grow};
+use crate::growth::{compute_scores, compute_scores_into, grow};
 use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
 
@@ -69,7 +69,6 @@ pub struct KernelGraph<S: EdgeStore<usize>, K: KernelStore = DefaultKernelStore>
     // kernels.len()-1 for that tick only. The new slot is covered on the next tick.
     pub(crate) prop_scratch: Vec<f64>,
     #[serde(skip)]
-    #[allow(dead_code)] // used in subsequent perf tasks
     pub(crate) scores_scratch: Vec<f64>,
     prop_touched: Vec<usize>,
     prop_dirty: Vec<bool>,
@@ -279,23 +278,20 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         #[cfg(feature = "simd")]
         let scores = self.compute_scores_simd(x, kernel_cfg);
         #[cfg(not(feature = "simd"))]
-        let scores = compute_scores(&self.kernels, x, kernel_cfg);
+        {
+            compute_scores_into(&self.kernels, x, kernel_cfg, &mut self.scores_scratch);
+        }
 
         // Step 2: propagated activations [Eq 4.4]
         // fired: binary gate — only theta_k-threshold kernels propagate
-        let fired: Vec<usize> = scores
-            .iter()
-            .enumerate()
-            .filter(|&(_, &s)| s >= kernel_cfg.theta_k)
-            .map(|(i, _)| i)
+        let fired: Vec<usize> = (0..self.scores_scratch.len())
+            .filter(|&i| self.scores_scratch[i] >= kernel_cfg.theta_k)
             .collect();
 
         // graded: all non-zero kernels, for strengthen (Eq 4.6-4.7) via sokm::tick
-        let direct_activated: Vec<(usize, f64)> = scores
-            .iter()
-            .enumerate()
-            .filter(|&(_, &s)| s > 0.0)
-            .map(|(i, &s)| (i, s))
+        let direct_activated: Vec<(usize, f64)> = (0..self.scores_scratch.len())
+            .filter(|&i| self.scores_scratch[i] > 0.0)
+            .map(|i| (i, self.scores_scratch[i]))
             .collect();
 
         // Step 1.5: ensure scratch and dirty flag cover current kernel count
@@ -320,8 +316,8 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         }
 
         // Step 3: excited check — direct OR propagated >= theta_k
-        let any_excited = scores.iter().enumerate().any(|(i, &s)| {
-            s >= kernel_cfg.theta_k
+        let any_excited = (0..self.kernels.len()).any(|i| {
+            self.scores_scratch.get(i).copied().unwrap_or(0.0) >= kernel_cfg.theta_k
                 || self.prop_scratch.get(i).copied().unwrap_or(0.0) >= kernel_cfg.theta_k
         });
 
@@ -342,11 +338,8 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         let activated_kernel = if grew {
             self.kernels.len() - 1
         } else {
-            let best = scores
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map(|(i, _)| i);
+            let best = (0..self.scores_scratch.len())
+                .max_by(|&a, &b| self.scores_scratch[a].total_cmp(&self.scores_scratch[b]));
             debug_assert!(
                 best.is_some(),
                 "tick called with no kernels — activated_kernel defaults to 0"
@@ -407,7 +400,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             let excited: Vec<usize> = (0..n)
                 .filter(|&i| {
                     !self.kernels.is_extinct(i)
-                        && (scores.get(i).copied().unwrap_or(0.0) > 0.0
+                        && (self.scores_scratch.get(i).copied().unwrap_or(0.0) > 0.0
                             || self.prop_scratch.get(i).copied().unwrap_or(0.0) > 0.0)
                 })
                 .collect();
@@ -457,6 +450,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             }
         }
 
+        let scores = self.scores_scratch[..self.kernels.len().min(self.scores_scratch.len())].to_vec();
         KernelTickReport {
             grew,
             activated_kernel,
@@ -1710,6 +1704,37 @@ mod tests {
         assert!(
             (g.edges().get_weight(0, 0) - 0.5).abs() < 1e-10,
             "edge weight must not decay when skip_decay=true"
+        );
+    }
+
+    #[test]
+    fn tick_scores_scratch_reused_across_ticks() {
+        // Grow a kernel in seed phase, then run two no-growth ticks.
+        // Capacity must not increase between the two stable-kernel-count ticks.
+        let cfg_grow = KernelConfig {
+            theta_k: 2.0, // always grow
+            sigma_0: 0.001,
+            ..kernel_cfg()
+        };
+        let cfg_stable = KernelConfig {
+            theta_k: 0.1, // normal threshold — existing kernel will satisfy it
+            sigma_0: 0.001,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg_grow);
+        // Seed: grow one kernel at [0.0]
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        assert_eq!(g.kernel_count(), 1);
+        // Stable tick 1: kernel 0 scores 1.0 >= theta_k=0.1 → no growth; scratch covers 1 kernel
+        g.tick(&[0.0], Some(0), &tp(2, &sokm_cfg(), &cfg_stable, DecayMode::Apply));
+        let cap_after_stable1 = g.scores_scratch.capacity();
+        assert!(cap_after_stable1 > 0, "scratch must be non-empty after stable tick 1");
+        // Stable tick 2: same kernel count — capacity must not grow
+        g.tick(&[0.0], Some(0), &tp(3, &sokm_cfg(), &cfg_stable, DecayMode::Apply));
+        assert_eq!(
+            g.scores_scratch.capacity(),
+            cap_after_stable1,
+            "scores_scratch capacity must not grow between ticks with same kernel count"
         );
     }
 
