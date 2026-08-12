@@ -126,7 +126,8 @@ let (mut net, ontology) = ModalNetworkBuilder::new(CrossSokmConfig::default())
     .add_modality(Box::new(ConfiguredModality::new(
         HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())))
     .with_descriptor(ModalityDescriptor { name: "semantic".into(), ..Default::default() })
-    .build_with_ontology();
+    .build_with_ontology()
+    .unwrap();
 ```
 
 `build()` is still available if you don't need the ontology.

@@ -43,7 +43,9 @@ Layer 3   sokm-multimodal — Gestalt K³ cross-modal memory
 
 - **`sokm`** — pure Hebbian edge mechanics. Generic over `K: Hash + Eq + Copy`. No knowledge of
   kernel types, class labels, or activation scoring. Also owns the advisory class taxonomy:
-  `ClassEntry`, `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology`, `ModalityReport::new`.
+  `ClassEntry`, `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology`, `ModalityReport::new`,
+  `ClassAlignment` (`declare(src_modal, src_class, dst_modal, dst_class)` / `aligned(...)` / `remove(...)`
+  / `iter()`), `ClassAlignmentKey`.
 - **`sokm-kernel`** — kernel lifecycle: growth, activation scoring, STM, class inheritance.
   `KernelGraph` is the stateful wrapper combining all steps into one `tick()` call.
   `KernelTickReport::newly_labelled: Vec<(usize, u32)>` — `(kernel_idx, class)` pairs for
@@ -89,6 +91,13 @@ Full rationale: `docs/invariants.md` and `docs/decisions/`.
 - **`p1` boundary**: `current_tick.saturating_sub(last_active) > p1` — edge survives the p1-th
   inactive tick. `>` not `>=`.
 - **Decay**: `w *= exp(-ξ)` [Eq 4.1]. Not linear subtraction.
+- **`DecayMode::Freeze`**: exits `tick()` immediately — no decay, no strengthen, no prune. Use for
+  inference-time read-only ticks. `DecayMode::Skip` skips decay+prune but still strengthens (bulk
+  import). `DecayMode::Apply` is normal.
+- **`birth_tick`**: set on `KernelUnit` at growth time, never mutated. Age = `current_tick − birth_tick`.
+  `compact_with_importance(hints, current_tick, threshold)` extinctes kernels where
+  `hints[i] / age_i < threshold` before compacting. Must be called between ticks (same constraint as
+  `compact`). `KernelConfig::importance_threshold: Option<f64>` — `None` disables it (default).
 - **`KernelGraph::tick` class filter**: `sokm::strengthen` is class-agnostic. `tick` pre-filters
   to same-class pairs before calling it.
 - **STM eviction**: min excitation count ε [Hoya p.164]. Not LIFO.
@@ -101,9 +110,6 @@ Full rationale: `docs/invariants.md` and `docs/decisions/`.
   Guarded by `debug_assert_eq!` at end of `EmotionalKernelGraph::tick`.
 - **`KernelTickReport::scores` reuse**: `EmotionalKernelGraph::tick` must use `report.scores`
   for `update_global_emotion` — never recompute gaussian scores on the same input.
-- **`ModalityReport` is `#[non_exhaustive]`**: external crates must construct it via
-  `ModalityReport::new(...)`, not struct literal syntax. Internal `sokm` code may still
-  use struct literals.
 - **`with_descriptor` ordering**: `ModalNetworkBuilder::with_descriptor` must be called
   immediately after `add_modality` for the same modality. It asserts `modality_count() > 0`
   and attaches the descriptor to the last-added modality by index. Calling it before any
