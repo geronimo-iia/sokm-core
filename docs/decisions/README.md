@@ -23,6 +23,12 @@ scope for this repo.
 | [kernel-maintain](0.4.0/kernel-maintain.md) | `maintain`/`maintain_with_map` — caller-driven lifecycle; composed M1∘M2 index map |
 | [merge-similar](0.4.0/merge-similar.md) | Greedy O(n²) kernel consolidation; weighted-centroid merge rule; `compact_with_map` once after all merges |
 
+### Versioning
+
+| Decision | Summary |
+| -------- | ------- |
+| [versioning-policy](0.4.0/versioning-policy.md) | No `#[non_exhaustive]` before 1.0; semver minor bump for any public type change; policy replaces compiler enforcement |
+
 ### Performance
 
 | Decision | Summary |
