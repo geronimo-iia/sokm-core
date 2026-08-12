@@ -75,9 +75,9 @@ pub struct KernelGraph<S: EdgeStore<usize>, K: KernelStore = DefaultKernelStore>
     pub(crate) scores_scratch: Vec<f64>,
     prop_touched: Vec<usize>,
     prop_dirty: Vec<bool>,
-    /// Co-activation counts for label inheritance. Transient — not serialised.
+    /// Co-activation counts for label inheritance.
     /// Key: (unlabelled_idx, labelled_idx).
-    #[serde(skip)]
+    #[serde(default)]
     pub(crate) coactivation_counts: std::collections::HashMap<(usize, usize), u32>,
     /// Flat centroid cache for SIMD scoring: [c0_d0..c0_dD, c1_d0..c1_dD, ...]
     /// Not serialised — rebuilt from kernels on first use after load.
@@ -1794,7 +1794,7 @@ mod tests {
         let bytes = rmp_serde::to_vec(&g).unwrap();
         let mut back: KernelGraph<HashEdgeStore<usize>> = rmp_serde::from_slice(&bytes).unwrap();
 
-        // coactivation_counts is serde(skip) → empty after reload
+        // coactivation_counts serialized via serde(default) → empty here (no counts inserted pre-serialization)
         assert!(back.coactivation_counts.is_empty());
 
         // tick still works after reload
@@ -1804,6 +1804,25 @@ mod tests {
             &tp(3, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
         );
         assert!(!report.grew);
+    }
+
+    #[test]
+    fn coactivation_counts_msgpack_roundtrip() {
+        use sokm::HashEdgeStore;
+
+        let kernel_cfg = KernelConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
+
+        // Insert raw counts — kernel indices need not exist for serde verification
+        g.coactivation_counts.insert((0, 1), 3);
+        g.coactivation_counts.insert((2, 5), 7);
+
+        let bytes = rmp_serde::to_vec(&g).unwrap();
+        let back: KernelGraph<HashEdgeStore<usize>> = rmp_serde::from_slice(&bytes).unwrap();
+
+        assert_eq!(back.coactivation_counts.get(&(0, 1)), Some(&3));
+        assert_eq!(back.coactivation_counts.get(&(2, 5)), Some(&7));
     }
 
     #[test]
