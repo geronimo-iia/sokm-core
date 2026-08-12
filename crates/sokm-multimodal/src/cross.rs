@@ -6,13 +6,13 @@ pub trait CrossStore {
     fn get(&self, i: usize, j: usize) -> f64;
     /// Set edge weight. `w <= 0.0` removes the edge (both weight and tick entries).
     fn set(&mut self, i: usize, j: usize, w: f64);
-    /// All modal2 targets reachable from modal1[i], with weights. O(degree).
+    /// All modal2 targets reachable from modal1\[i\], with weights. O(degree).
     ///
     /// Note: `CrossStore` is not object-safe due to RPITIT return types.
     /// No code currently uses `dyn CrossStore`; if that changes, introduce a
     /// separate `DynCrossStore` trait with `Vec` returns.
     fn targets(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_;
-    /// All modal1 sources that reach modal2[j], with weights. O(degree).
+    /// All modal1 sources that reach modal2\[j\], with weights. O(degree).
     fn sources(&self, j: usize) -> impl Iterator<Item = (usize, f64)> + '_;
     /// Mark edge (i, j) as active at `tick`. `0` is the sentinel meaning "never touched".
     /// Calling `touch` on an edge that has no weight entry is a no-op (does not create the edge).

@@ -571,7 +571,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     /// survived as `j`; `map[i] = None` means `i` was merged away. When no merges fire,
     /// returns an identity map `[Some(0), Some(1), ...]`.
     ///
-    /// See [`merge_similar`] for the public API that returns only the count.
+    /// See [`Self::merge_similar`] for the public API that returns only the count.
     pub fn merge_similar_with_map(&mut self, threshold: f64, w_max: f64) -> (usize, Vec<Option<usize>>)
     where
         S: Reindex,
@@ -640,7 +640,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         self.maintain_with_map(cfg);
     }
 
-    /// Like [`maintain`], but returns the composed old→new index map.
+    /// Like [`Self::maintain`], but returns the composed old→new index map.
     ///
     /// The map covers two compaction phases:
     /// - M1: pre-merge compact (removes extinct kernels)

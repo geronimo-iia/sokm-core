@@ -244,7 +244,7 @@ where
         (map1, map2)
     }
 
-    /// Like [`compact_with_map`], but also runs `merge_similar` on both modalities if configured.
+    /// Like [`Self::compact_with_map`], but also runs `merge_similar` on both modalities if configured.
     /// Returns `(map1, map2)` — the composed M1∘M2 maps from each modality's `maintain_with_map`.
     /// Returns `(empty, empty)` when `cfg.kernel.merge_similar` is `None`.
     ///

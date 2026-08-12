@@ -1,4 +1,4 @@
-/// Parameters for automatic kernel consolidation via [`KernelGraph::maintain`].
+/// Parameters for automatic kernel consolidation via [`crate::KernelGraph::maintain`].
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MergeSimilarConfig {
     /// Euclidean distance threshold below which two kernels are considered redundant.
