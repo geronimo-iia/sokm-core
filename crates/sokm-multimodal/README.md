@@ -305,6 +305,95 @@ tick 4: modal=1 kernel=0 → semantic/topic
 ```
 
 ```bash
+cargo run -p sokm-multimodal --example class_alignment
+```
+
+Demonstrates directed cross-modal class equivalence via `ClassAlignment`. Without alignment,
+cross edges do not strengthen when class IDs differ across modalities. After declaring an
+equivalence (`audio:1` ≡ `semantic:2`), co-activations produce cross edges normally.
+
+```text
+=== Without alignment (class 1 ≠ class 2) ===
+  cross_strengthened over 20 ticks: 0
+  cross edge count (audio→semantic): 0
+
+=== With alignment (modal 0 class 1 ≡ modal 1 class 2) ===
+  cross_strengthened over 20 ticks: 20
+  cross edge count (audio→semantic): 1
+
+All checks passed.
+```
+
+```bash
+cargo run -p sokm-multimodal --example maintain_lifecycle
+```
+
+Grows redundant kernels (20 per modality, 361 cross edges), then calls `maintain()` with a
+tight `MergeSimilarConfig` threshold to consolidate them. Verifies recall still works after
+maintenance and that the cross edge count collapses to 1.
+
+```text
+=== Phase 1: grow redundant kernels ===
+  audio kernels:    20
+  semantic kernels: 20
+  cross edges (audio→semantic): 361
+
+=== After maintain() ===
+  cross edges (audio→semantic): before=361  after=1
+  recall audio→semantic: 1 result(s)
+
+All checks passed.
+```
+
+```bash
+cargo run -p sokm-multimodal --example eval_cross_modal
+```
+
+B23 cross-modal retrieval benchmark. 10-class synthetic Gaussian data (D=8, σ=0.2),
+1000 pairs, 700 train / 300 test, 10 epochs. Reports R@K, MedR, MRR in both directions
+vs a random baseline. Asserts both-direction R@1 > 0.5.
+
+```text
+B23 Cross-Modal Retrieval Benchmark
+  1000 pairs  700 train  300 test  10 classes  D=8  sigma=0.2
+  m0 kernels=64  m1 kernels=65  edges 0→1=412  edges 1→0=412  labelled=129
+
+| Metric | m0→m1 | m1→m0 | random (m0→m1) |
+|--------|-------|-------|----------------|
+| R@1    | 0.963  | 0.960  | 0.0154          |
+| R@5    | 0.963  | 0.960  | 0.0769          |
+| R@10   | 0.990  | 0.997  | 0.1538          |
+| MedR   | 1.0   | 1.0   | 32.5            |
+| MRR    | 0.968  | 0.965  | 0.01538         |
+
+All assertions passed.
+```
+
+```bash
+cargo run -p sokm-multimodal --example rank_analysis
+```
+
+AN-3 SVD rank diagnostic for `CrossEdgeStore`. Materialises the sparse weight matrix as a
+dense `nalgebra::DMatrix`, computes thin SVD, reports numerical rank, effective rank (95%
+energy), top singular values, and low-rank ratio. Includes interpretation guidance for when
+SVD compression is viable (effective rank / min_dim < 0.3).
+
+```text
+=== AN-3 CrossEdgeStore Rank Analysis ===
+
+  a→b:
+    matrix        : 64×65  (edges=412, density=9.90%)
+    numerical rank: 10 / 64  (threshold 1e-9)
+    effective rank: 10 / 64  (95% energy)
+    low-rank ratio: 0.156
+    top-10 σ      :  0.9900 …
+
+=== Interpretation ===
+Low-rank ratio near 1.0 → full rank (SVD compression not viable).
+Low-rank ratio << 1.0  → sparse associative pattern; SVD may compress.
+```
+
+```bash
 cargo run -p sokm-multimodal --example memory_footprint
 ```
 
@@ -320,7 +409,7 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetwork::add_modality(Box<dyn Modality>)` | Register modality; returns its index |
 | `ModalNetwork::connect(src, dst)` | Register directed cross edge; panics if out-of-bounds or duplicate |
 | `ModalNetwork::tick(&[&[f64]], &[ModalInput])` | Two-phase tick: all modalities first, cross-strengthen after. Returns `NetworkTickReport` |
-| `NetworkTickReport` | `#[non_exhaustive]` — `modalities: Vec<ModalityReport>`, `cross_strengthened: usize`, `cross_pruned: usize`, `newly_labelled: Vec<(usize, usize, u32)>` |
+| `NetworkTickReport` | `modalities: Vec<ModalityReport>`, `cross_strengthened: usize`, `cross_pruned: usize`, `newly_labelled: Vec<(usize, usize, u32)>` |
 | `ModalNetwork::recall(src, x, dst)` | Score `src` with `x`, propagate to `dst`. Returns `(kernel_idx, score)` sorted descending |
 | `ModalNetwork::recall_path(x, &[usize])` | Multi-hop recall through a chain of modality indices |
 | `ModalNetwork::compact(idx)` | Compact modality at `idx`; reindexes all cross edges referencing it |
