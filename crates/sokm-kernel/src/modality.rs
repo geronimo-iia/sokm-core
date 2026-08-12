@@ -72,11 +72,52 @@ where
         self.graph.compact_with_map()
     }
 
+    fn maintain(&mut self) -> Vec<Option<usize>> {
+        self.graph.maintain_with_map(&self.kernel_cfg)
+    }
+
     fn kernel_count(&self) -> usize {
         self.graph.kernel_count()
     }
 
     fn kernel_class(&self, i: usize) -> Option<u32> {
         self.graph.kernels().class_opt(i)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sokm::{HashEdgeStore, ModalInput, Modality, SokmConfig};
+
+    use super::ConfiguredModality;
+    use crate::{KernelConfig, MergeSimilarConfig};
+
+    fn make(kernel_cfg: KernelConfig) -> ConfiguredModality<HashEdgeStore<usize>> {
+        ConfiguredModality::new(HashEdgeStore::new(), SokmConfig::default(), kernel_cfg)
+    }
+
+    #[test]
+    fn maintain_noop_returns_empty_map_when_not_configured() {
+        let cfg = KernelConfig { merge_similar: None, ..KernelConfig::default() };
+        let mut m = make(cfg);
+        let map = m.maintain();
+        assert!(map.is_empty());
+    }
+
+    #[test]
+    fn maintain_returns_map_when_merge_fires() {
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            ..KernelConfig::default()
+        };
+        let mut m = make(cfg);
+        m.tick(&[0.0], &ModalInput { class: Some(0), event_time: 1 });
+        m.tick(&[0.05], &ModalInput { class: Some(0), event_time: 2 });
+        assert_eq!(m.kernel_count(), 2);
+        let map = m.maintain();
+        assert_eq!(m.kernel_count(), 1);
+        assert_eq!(map.len(), 2);
     }
 }
