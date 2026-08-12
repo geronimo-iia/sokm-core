@@ -1,3 +1,4 @@
+use crate::config::EmotionConfigError;
 use crate::state::EmotionState;
 
 pub trait GlobalEmotionPolicy: Send + Sync {
@@ -42,6 +43,24 @@ impl Default for ClampPolicy {
             e2_min: -2.0,
             e2_max: 2.0,
         }
+    }
+}
+
+impl ClampPolicy {
+    pub fn validate(&self) -> Result<(), EmotionConfigError> {
+        if self.e1_min > self.e1_max {
+            return Err(EmotionConfigError::InvalidClampPolicyE1(
+                self.e1_min,
+                self.e1_max,
+            ));
+        }
+        if self.e2_min > self.e2_max {
+            return Err(EmotionConfigError::InvalidClampPolicyE2(
+                self.e2_min,
+                self.e2_max,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -200,5 +219,32 @@ mod tests {
         };
         let s = p.apply(EmotionState { e1: 10.0, e2: 0.0 });
         assert_eq!(s.e1, 3.0);
+    }
+
+    #[test]
+    fn clamp_policy_valid_default_returns_ok() {
+        assert!(ClampPolicy::default().validate().is_ok());
+    }
+
+    #[test]
+    fn clamp_policy_inverted_e1_range_returns_err() {
+        let p = ClampPolicy {
+            e1_min: 1.0,
+            e1_max: 0.0,
+            e2_min: -2.0,
+            e2_max: 2.0,
+        };
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn clamp_policy_inverted_e2_range_returns_err() {
+        let p = ClampPolicy {
+            e1_min: -3.0,
+            e1_max: 3.0,
+            e2_min: 1.0,
+            e2_max: 0.0,
+        };
+        assert!(p.validate().is_err());
     }
 }

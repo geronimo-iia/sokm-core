@@ -37,6 +37,10 @@ pub enum EmotionConfigError {
     InvalidThetaE(f64),
     #[error("alpha must be >= 0, got {0}")]
     InvalidAlpha(f64),
+    #[error("ClampPolicy: e1_min ({0}) > e1_max ({1})")]
+    InvalidClampPolicyE1(f64, f64),
+    #[error("ClampPolicy: e2_min ({0}) > e2_max ({1})")]
+    InvalidClampPolicyE2(f64, f64),
     #[error("sokm sub-config invalid: {0}")]
     Sokm(#[from] sokm::SokmConfigError),
     #[error("kernel sub-config invalid: {0}")]
