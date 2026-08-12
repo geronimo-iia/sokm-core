@@ -4,7 +4,6 @@ Invariants that must hold across the entire codebase. Each entry names the
 invariant, states where it is enforced, and explains what breaks if it is
 violated.
 
----
 
 ## 1. Same-class strengthening filter
 
@@ -28,7 +27,6 @@ warning. The edge store silently accumulates weights between unrelated concepts.
   filter. The `matches!` pattern explicitly excludes `None == None` pairs.
 - `sokm/src/ops.rs` — `strengthen()` doc comment.
 
----
 
 ## 2. compact() must only be called between ticks
 
@@ -53,7 +51,6 @@ silent — no panic, wrong learning.
 - `sokm-kernel/src/stm.rs` — `reindex()` doc comment (called only by
   `compact_with_map`).
 
----
 
 ## 3. \[SparseEdgeStore internal\] CSR and pending are mutually exclusive per edge
 
@@ -80,7 +77,6 @@ all propagation computations. Strengthening would overshoot `w_max`.
 - `sokm/src/sparse.rs` — struct-level `INVARIANT` comment.
 - `sokm/src/sparse.rs` — `set_weight` and `apply_increments` implementations.
 
----
 
 ## 4. p1 boundary semantics: strict greater-than
 
@@ -103,7 +99,6 @@ lifetime by one tick relative to the algorithm specification.
 - `sokm/src/store.rs` — `HashEdgeStore::prune_inactive()` implementation.
 - Locked by test: `prune_exact_p1_boundary_not_pruned` in `sokm/src/ops.rs`.
 
----
 
 ## 5. prop_scratch is fully zeroed at the end of every tick
 
@@ -134,7 +129,6 @@ them. This suppresses growth incorrectly and corrupts the excited check.
   `compact_with_map()`.
 - Locked by test: `prop_scratch_does_not_leak_between_ticks`.
 
----
 
 ## 6. EmotionStore length equals kernel count at all times
 
@@ -163,7 +157,6 @@ reads and salience computations silently.
   `graph.compact_with_map()` and reindexes `emotions` in lockstep.
 - Locked by tests: `emotion_store_grows_with_kernel`, `compact_preserves_emotion_store_len`.
 
----
 
 ## 7. KernelTickReport::scores reused for global emotion update — no second gaussian scan
 
@@ -189,7 +182,6 @@ pattern from being introduced).
   Step 3 (`update_global_emotion(&report.scores, ...)`).
 - `sokm-kernel/src/graph.rs` — `KernelTickReport::scores` field doc comment.
 
----
 
 ## Cross-modal invariants (sokm-multimodal)
 
@@ -202,7 +194,6 @@ Edges exist iff `weight > 0.0`. `set(i, j, 0.0)` removes the entry.
 **#10** `touch(i, j, tick)` is a no-op when edge (i, j) has no weight entry.
 Never creates a phantom tick entry for a non-existent edge.
 
----
 
 ## 11. ModalNetwork::compact(idx) must reindex all cross edges referencing idx
 
@@ -229,7 +220,6 @@ involving that modality on the next compact. No panic — silent data loss.
 - `sokm-multimodal/src/network.rs` — `compact()` `match (src == idx, dst == idx)` arm.
 - Covered by test: `compact_reindexes_cross_edges` in `network.rs`.
 
----
 
 ## 12. Birth-tick emotion lag: newly-grown kernel excluded from global emotion update
 
@@ -259,7 +249,6 @@ and would require `EmotionalKernelGraph` to know about the growth event before
 - `sokm-kernel/src/graph.rs` — `KernelTickReport::scores` field doc comment (Invariant #7).
 - This invariant.
 
----
 
 ## 13. maintain() only valid between ticks
 
@@ -276,7 +265,6 @@ live kernel indices that compact would silently invalidate.
 - `sokm-kernel/src/graph.rs` — `maintain()` doc comment.
 - By composition: `maintain()` calls `compact_with_map()`, so Invariant #2 applies transitively.
 
----
 
 ## 14. Post-maintain() cross-edge indices are valid
 
@@ -294,7 +282,6 @@ the same class of error as Invariants #9 and #11 for compact.
 **Where enforced in code:**
 - `sokm-multimodal/src/network.rs` — `maintain()` reindex pass, mirrors the compact reindex in Invariant #11.
 
----
 
 ## 15. merge_similar only merges live kernels
 
