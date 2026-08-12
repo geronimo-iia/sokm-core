@@ -46,8 +46,9 @@ pub trait KernelStore {
     fn set_centroid(&mut self, i: usize, centroid: &[f64]);
     fn set_sigma(&mut self, i: usize, sigma: f64);
     fn set_excitation(&mut self, i: usize, excitation: u64);
-    /// Direct assignment — bypasses the high-water mark of `touch`.
-    /// Use only for merge or snapshot-restore operations.
+    /// Internal — used only by `KernelGraph::merge_kernels` (and snapshot-restore if added).
+    /// Bypasses the high-water-mark enforced by `touch`. Do not call from outside `sokm-kernel`.
+    #[doc(hidden)]
     fn set_last_activated(&mut self, i: usize, tick: u64);
 
     /// Mark kernel i as extinct. Skipped in all activation and growth computations.
