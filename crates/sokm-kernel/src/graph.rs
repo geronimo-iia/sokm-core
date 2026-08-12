@@ -473,15 +473,13 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // When importance_threshold is set, extinction moves to compact_with_importance()
         // so age-only check is skipped here.
         let mut newly_extinct = 0usize;
-        if let Some(p1) = kernel_cfg.p1_kernel {
-            if kernel_cfg.importance_threshold.is_none() {
-                for i in 0..self.kernels.len() {
-                    if !self.kernels.is_extinct(i)
-                        && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
-                    {
-                        self.kernels.mark_extinct(i);
-                        newly_extinct += 1;
-                    }
+        if let Some(p1) = kernel_cfg.p1_kernel.filter(|_| kernel_cfg.importance_threshold.is_none()) {
+            for i in 0..self.kernels.len() {
+                if !self.kernels.is_extinct(i)
+                    && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
+                {
+                    self.kernels.mark_extinct(i);
+                    newly_extinct += 1;
                 }
             }
         }
