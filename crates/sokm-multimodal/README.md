@@ -69,7 +69,7 @@ for t in 0..10u64 {
     println!("tick {t}: cross_strengthened={}", report.cross_strengthened);
 }
 
-let results = g.recall_from_modal1(&[1.0, 0.0], &cfg);
+let results = g.recall_from(&[1.0, 0.0], 0, &cfg);  // src=0 → modal1 cue → modal2 activations
 for (kernel_idx, score) in &results {
     println!("modal2 kernel[{kernel_idx}] score={score:.3}");
 }
@@ -433,8 +433,7 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `GestaltKernelGraph::with_stores(e1, k1, e2, k2, &cfg)` | Create from pre-populated kernel and edge stores |
 | `GestaltKernelGraph::tick(x1, x2, class, t, &cfg, decay)` | One learning step: both modalities tick, cross edges strengthen/decay/prune. Returns `GestaltTickReport` |
 | `GestaltTickReport` | `modal1: KernelTickReport`, `modal2: KernelTickReport`, `cross_strengthened: usize`, `cross_pruned: usize` |
-| `GestaltKernelGraph::recall_from_modal1(x1, &cfg)` | Score all modal2 kernels from a modal1 cue via cross edges |
-| `GestaltKernelGraph::recall_from_modal2(x2, &cfg)` | Score all modal1 kernels from a modal2 cue via O(1) reverse index |
+| `GestaltKernelGraph::recall_from(x, src, &cfg)` | Recall from modality `src` (0 or 1) via cross edges; `src=0` → modal2 activations, `src=1` → modal1 activations; O(1) reverse index for both directions |
 | `GestaltKernelGraph::compact()` | Prune extinct kernels in both modalities; reindex cross edges atomically. Returns `(pruned1, pruned2)` |
 | `GestaltKernelGraph::compact_with_map()` | Like `compact()` but returns `(map1, map2)` — index remappings for both modalities |
 | `GestaltKernelGraph::maintain_with_map(cfg)` | Full maintenance (compact → merge_similar → compact) on both modalities; returns `(map1, map2)` |

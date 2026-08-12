@@ -178,23 +178,29 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | Symbol | Description |
 |--------|-------------|
 | `KernelGraph::new(edges, cfg)` | Create graph; takes edge store by move |
+| `KernelGraph::with_store(edges, kernels, cfg)` | Create with pre-populated kernel store (e.g. after deserialisation) |
 | `KernelTickParams { current_tick, sokm_cfg, kernel_cfg, decay }` | Groups the per-loop config params for `tick`; construct once, pass by reference |
 | `KernelGraph::tick(x, class, &params)` | One learning step: activate → grow → strengthen → decay → prune → propagate. Returns `KernelTickReport` |
-| `KernelTickReport` | `grew: bool`, `best: Option<usize>`, `activated: Vec<(usize, f64)>`, `scores: Vec<f64>`, `newly_labelled: Vec<(usize, u32)>` |
-| `KernelGraph::propagate_soft(x, cfg)` | Score all kernels then spread activation through edges |
-| `KernelGraph::best_match(x, cfg)` | Return kernel index with highest propagated score |
+| `KernelTickReport` | `grew: bool`, `activated_kernel: usize`, `activated: Vec<(usize, f64)>`, `scores: Vec<f64>`, `newly_labelled: Vec<(usize, u32)>`, `sokm: SokmReport` |
+| `KernelGraph::propagate(x, kernel_cfg, sokm_cfg)` | Binary-gate propagation [Hoya Eq. 4.4] — fired kernels only |
+| `KernelGraph::propagate_soft(x, kernel_cfg, sokm_cfg)` | Graded propagation — all kernels with score > 0 |
+| `best_match(store, edges, x, sokm_cfg, kernel_cfg)` | Free fn in `query` — kernel index with highest propagated score; `Option<(usize, f64)>` |
+| `KernelGraph::compact()` | Prune extinct kernels; returns removed count |
+| `KernelGraph::compact_with_map()` | Prune extinct kernels; returns index remapping `Vec<Option<usize>>` |
+| `KernelGraph::compact_with_importance(hints, current_tick, importance_threshold)` | Importance-weighted extinction: kernels below `hint[i] / age(i)` threshold are extincted before compaction |
+| `KernelGraph::merge_similar(threshold, w_max)` | Greedy O(n²) consolidation; returns merge count |
+| `KernelGraph::merge_similar_with_map(threshold, w_max)` | Like above; also returns compaction map |
+| `KernelGraph::maintain(cfg)` | compact → merge_similar → compact; caller-driven |
+| `KernelGraph::maintain_with_map(cfg)` | Like above; returns composed M1∘M2 index map |
+| `KernelConfig::importance_threshold` | `Option<f64>` — used by `compact_with_importance`; `None` disables importance-weighted extinction (backward-compatible default) |
 | `DefaultKernelStore::push(centroid, sigma, label)` | Add kernel manually (bypasses growth rule) |
 | `KernelStore::set_centroid(i, c)` | Direct-assignment setter for merge/restore |
 | `KernelStore::set_sigma(i, σ)` | Direct-assignment setter for merge/restore |
 | `KernelStore::set_excitation(i, ε)` | Direct-assignment setter for merge/restore |
 | `KernelStore::set_last_activated(i, t)` | Direct-assignment setter for merge/restore |
 | `should_grow_direct(store, x, cfg)` | Growth check without edge access — usable without a full `KernelGraph` |
-| `compute_scores(store, x)` | Raw activation scores for all live kernels |
+| `compute_scores(store, x, cfg)` | Raw activation scores for all live kernels |
 | `compute_scores_into(store, x, cfg, out)` | No-alloc variant; writes into caller-provided scratch buffer |
-| `KernelGraph::merge_similar(threshold, w_max)` | Greedy O(n²) consolidation; returns merge count |
-| `KernelGraph::merge_similar_with_map(threshold, w_max)` | Like above; also returns compaction map |
-| `KernelGraph::maintain(cfg)` | compact → merge_similar → compact; caller-driven |
-| `KernelGraph::maintain_with_map(cfg)` | Like above; returns composed M1∘M2 index map |
 | `MergeSimilarConfig { threshold, w_max }` | Config for merge_similar step; set as `KernelConfig::merge_similar` |
 | `ActivationFn::Gaussian` / `ActivationFn::Compact` | Activation function selector in `KernelConfig::activation_fn` |
 | `Stm::update(idx, store)` / `Stm::blend_output(x, store, alpha)` | STM: record recent activations; blend centroid mean into output |

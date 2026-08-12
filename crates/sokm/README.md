@@ -38,7 +38,7 @@ sokm = "0.4"
 ### Hebbian link mechanics
 
 ```rust
-use sokm::{HashEdgeStore, SokmConfig, tick};
+use sokm::{DecayMode, HashEdgeStore, SokmConfig, tick};
 use sokm::EdgeStore;
 
 let mut store: HashEdgeStore<u32> = HashEdgeStore::new();
@@ -46,7 +46,7 @@ let cfg = SokmConfig::default();
 
 // Present two co-activated nodes at tick 1
 let activated = vec![(0u32, 1.0), (1, 0.8)];
-let report = tick(&mut store, &activated, 1, &cfg, false);
+let report = tick(&mut store, &activated, 1, &cfg, DecayMode::Apply);
 
 assert_eq!(report.strengthened, 1);
 println!("strengthened: {}, pruned: {}", report.strengthened, report.pruned);
@@ -186,7 +186,10 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 
 | Symbol | Description |
 |--------|-------------|
-| `tick(store, activated, t, cfg, dry_run)` | Decay + strengthen + prune in one call |
+| `tick(store, activated, t, cfg, decay)` | Decay + strengthen + prune in one call; `decay: DecayMode` |
+| `SokmReport` | `{ strengthened: usize, pruned: usize, decayed: usize }` — returned by `tick` |
+| `top_n(activated, n)` | Return top-N `(K, f64)` pairs by score; allocates only the slice you need |
+| `SokmConfigError` / `SokmConfigWarning` | Validation error / warning from `SokmConfig::validate()` |
 | `propagate(store, fired, cfg)` | Binary propagation [Hoya Eq. 4.4] |
 | `propagate_soft(store, scores, cfg)` | Graded propagation [Hoya Eq. 4.3] |
 | `HashEdgeStore<N>` | HashMap-backed edge store |
@@ -200,7 +203,7 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 |--------|-------------|
 | `Modality` | Object-safe trait: `score`, `tick`, `compact`, `maintain`, `kernel_count`, `kernel_class` |
 | `ModalInput` | `{ class: Option<u32>, event_time: u64 }` |
-| `ModalityReport` | `#[non_exhaustive]` — construct via `ModalityReport::new(activated, grew, newly_extinct, newly_labelled, event_time)` |
+| `ModalityReport` | construct via `ModalityReport::new(activated, grew, newly_extinct, newly_labelled, event_time)` |
 | `ModalityReport::activated` | `Vec<(usize, Option<u32>)>` — `(kernel_idx, class)` for each activated kernel |
 | `ModalityReport::grew` | `bool` — new kernel grown this tick |
 | `ModalityReport::newly_extinct` | `usize` — kernels that became extinct this tick |
@@ -215,7 +218,7 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | `ClassRegistry` | `register`, `get`, `get_or_name`, `contains`, `class_for_name`, `next_available`, `remove`, `iter`, `len`, `is_empty` |
 | `ModalityDescriptor` | `{ name: String, description: Option<String>, domain: Option<String>, input_dim: Option<usize> }` |
 | `NetworkOntology` | `add_modality`, `set_modality`, `modality`, `modality_count`, `iter`, `modality_by_name`, `classes_for(modal_idx)`, `classes_for_mut(modal_idx)`, `describe_activation` |
-| `ClassAlignment` | directed cross-modal class equivalence table; `insert(src_modal, src_class, dst_modal, dst_class)`, `contains_key`, `iter`; consulted by `cross_strengthen_deltas` when `require_class_match=true` |
+| `ClassAlignment` | directed cross-modal class equivalence table; `declare(src_modal, src_class, dst_modal, dst_class)`, `aligned(src_modal, src_class, dst_modal, dst_class) -> bool`, `iter`; consulted by `sokm-multimodal::cross_strengthen_deltas` when `require_class_match=true` |
 | `ClassAlignmentKey` | `{ src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32 }` |
 
 ## Design notes
