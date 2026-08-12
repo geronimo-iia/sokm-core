@@ -105,6 +105,8 @@ where
     }
     /// Panics if `i >= kernel_count()`.
     pub fn emotion_vars(&self, i: usize) -> [f64; 2] {
+        let n = self.graph.kernel_count();
+        assert!(i < n, "emotion_vars: index {i} out of bounds (kernel_count={n})");
         self.emotions.get(i)
     }
     pub fn is_attentive(&self) -> bool {
@@ -709,6 +711,14 @@ mod tests {
         let back: DecayGraph = serde_json::from_str(&json).unwrap();
         assert_eq!(back.kernel_count(), g.kernel_count());
         assert!((back.global_state().e1 - g.global_state().e1).abs() < 1e-10);
+    }
+
+    #[test]
+    #[should_panic(expected = "emotion_vars: index")]
+    fn emotion_vars_panics_on_out_of_bounds() {
+        let g = TestGraph::new(HashEdgeStore::new(), graph_cfg());
+        // kernel_count() == 0, so any index is out of bounds
+        g.emotion_vars(0);
     }
 }
 
