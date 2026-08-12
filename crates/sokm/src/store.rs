@@ -2,6 +2,12 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 /// Abstract edge storage. Keys are canonicalized as (min(a,b), max(a,b)).
+///
+/// # Note on key type
+///
+/// The trait is generic over `K`, but `KernelGraph` requires `K = usize`.
+/// Implementations with other key types (e.g. `u32`, `u64`) are valid but
+/// cannot be used directly with `KernelGraph`.
 pub trait EdgeStore<K: Copy + Eq + Hash> {
     /// Get weight of edge (a, b). Returns 0.0 if edge does not exist.
     fn get_weight(&self, a: K, b: K) -> f64;

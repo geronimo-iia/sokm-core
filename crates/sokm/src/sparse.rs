@@ -48,7 +48,11 @@ impl SparseEdgeStore {
 
     /// Construct from triplets (row, col, weight).
     ///
-    /// Panics if any index >= `num_nodes`. Duplicate pairs accumulate weights.
+    /// Duplicate pairs accumulate weights.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any row or column index in `triplets` is `>= num_nodes`.
     pub fn from_triplets(num_nodes: usize, edges: &[(usize, usize, f64)]) -> Self {
         for &(a, b, _) in edges {
             assert!(
@@ -257,6 +261,9 @@ impl EdgeStore<usize> for SparseEdgeStore {
         if pending > 0.0 { csr + pending } else { csr }
     }
 
+    /// # Panics
+    ///
+    /// Panics if `a` or `b` is `>= num_nodes`.
     fn set_weight(&mut self, a: usize, b: usize, w: f64) {
         assert!(
             a < self.num_nodes && b < self.num_nodes,
