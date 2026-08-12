@@ -40,15 +40,15 @@ impl ClassRegistry {
             .map(|(&c, _)| c)
     }
 
-    /// Next unoccupied class id (max + 1, or 0 if empty).
+    /// Next unoccupied class id.
     ///
-    /// Note: wraps on `u32::MAX` — caller must guard if registry is near saturation.
-    pub fn next_available(&self) -> u32 {
-        self.entries
-            .keys()
-            .max()
-            .map(|m| m.wrapping_add(1))
-            .unwrap_or(0)
+    /// - Empty registry → `Some(0)`.
+    /// - Max id `== u32::MAX` → `None` (no next id available without collision).
+    pub fn next_available(&self) -> Option<u32> {
+        match self.entries.keys().max() {
+            None => Some(0),
+            Some(&m) => m.checked_add(1),
+        }
     }
 
     /// Remove a class entry by id. Returns the previous [`ClassEntry`] if present.
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn registry_next_available_empty() {
-        assert_eq!(ClassRegistry::default().next_available(), 0);
+        assert_eq!(ClassRegistry::default().next_available(), Some(0));
     }
 
     #[test]
@@ -317,7 +317,21 @@ mod tests {
                 created_tick: 0,
             },
         );
-        assert_eq!(r.next_available(), 6);
+        assert_eq!(r.next_available(), Some(6));
+    }
+
+    #[test]
+    fn registry_next_available_saturated() {
+        let mut r = ClassRegistry::default();
+        r.register(
+            u32::MAX,
+            ClassEntry {
+                name: "last".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
+        assert_eq!(r.next_available(), None);
     }
 
     #[test]
