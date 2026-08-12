@@ -18,6 +18,7 @@ scope for this repo.
 | [modal-network](0.4.0/modal-network.md) | `ModalNetwork` N-modality directed topology, two-phase tick, `build()`→`Result`, no serde on the network itself |
 | [emotional-configured-modality](0.4.0/emotional-configured-modality.md) | `EmotionalConfiguredModality` adapter — `e_target` stays call-time for phase-driven variation |
 | [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer |
+| [per-modality-class-registry](0.4.0/per-modality-class-registry.md) | `NetworkOntology.classes` → `Vec<ClassRegistry>`; `classes_for`/`classes_for_mut` accessors; prerequisite for B21 |
 | [modal-maintain](0.4.0/modal-maintain.md) | `Modality::maintain` trait method; `ModalNetwork::maintain` reindexes all cross edges |
 | [kernel-maintain](0.4.0/kernel-maintain.md) | `maintain`/`maintain_with_map` — caller-driven lifecycle; composed M1∘M2 index map |
 | [merge-similar](0.4.0/merge-similar.md) | Greedy O(n²) kernel consolidation; weighted-centroid merge rule; `compact_with_map` once after all merges |
