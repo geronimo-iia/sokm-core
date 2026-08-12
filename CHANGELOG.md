@@ -30,13 +30,16 @@ Introduces the **`Modality` trait** and **`ModalNetwork`** — a unified N-modal
 - `compute_scores_into(store, x, cfg, out)` — no-alloc variant; writes into `KernelGraph::scores_scratch`
 - `ClassAlignment` / `ClassAlignmentKey` — directed cross-modal class equivalence table; `ModalNetwork::alignment` API; consulted by `cross_strengthen_deltas` when `require_class_match=true`
 - `NetworkOntology` per-modality: `classes_for(modal_idx)` / `classes_for_mut(modal_idx)` accessors
+- `KernelUnit::birth_tick: u64` — tick at which kernel was grown; immutable after creation
+- `KernelConfig::importance_threshold: Option<f64>` — when `Some`, disables age-only extinction; use with `compact_with_importance`
+- `KernelGraph::compact_with_importance(hints, current_tick, threshold)` — importance-weighted extinction: extinctes kernels where `hints[i] / age_i < threshold` before compacting; available on `KernelGraph`, `Modality` impls, and `ModalNetwork`
 
 ### Changed (breaking)
 - `compute_scores`, `max_activation`, `KernelGraph::propagate_soft`, `GestaltKernelGraph::score` — all gain `cfg: &KernelConfig` param
 - serde unconditional dependency across all crates — drop `features = ["serde"]`; 43 `cfg_attr` guards removed
 - `KernelConfig::p1_kernel: u64` → `Option<u64>`; `label_inherit_threshold: u32` → `Option<u32>`; `CrossSokmConfig::p1: u64` → `Option<u64>`
 - `GestaltKernelGraph` owns `dim1`/`dim2`; `GestaltConfig` derives `Default`; `tick` takes single `x: &[f64]` split internally
-- `recall_from_modal1` / `recall_from_modal2` replace unified `recall_from(x, src, cfg)`
+- `recall_from_modal1` / `recall_from_modal2` → unified `recall_from(x, src, cfg)` — `src=0` cues modal1→modal2, `src=1` reverses
 - `impl Modality for GestaltKernelGraph` removed — use `ConfiguredGestaltModality`
 - `CrossEdgeStore`: `weights` + `ticks` → `edges: HashMap<(usize,usize),(f64,u64)>` — serde incompatible with 0.3.x
 - `CrossConfigError::InvalidDim1` / `InvalidDim2` removed
@@ -45,6 +48,9 @@ Introduces the **`Modality` trait** and **`ModalNetwork`** — a unified N-modal
 - `Modality` and `GlobalEmotionPolicy` gain `Send + Sync` supertraits
 - `NetworkOntology.classes` public field removed → use `classes_for(modal_idx)`
 - `cross_strengthen_deltas(modal1, modal2, cfg)` → 6-arg form adding `src`, `dst`, `alignment`
+- All `#[non_exhaustive]` removed from output types (`ModalityReport`, `NetworkTickReport`, `KernelTickReport`, `EmotionalTickReport`, `SokmReport`) — struct-literal construction now allowed; versioning policy at `docs/decisions/0.4.0/versioning-policy.md`
+- `ModalNetwork::connect(src, dst)` → `Result<(), NetworkBuildError>` — returns `Err(CrossEdgeAlreadyRegistered)` if connection already exists
+- `ClassRegistry::next_available()` → `Option<u32>` — returns `None` when `max_id == u32::MAX` (was: `u32::MAX.wrapping_add(1)` overflow)
 
 ### Fixed
 - `top_n`, `recall_from`, `recall`, `recall_path`: `partial_cmp` → `f64::total_cmp` — deterministic sort, correct NaN handling
