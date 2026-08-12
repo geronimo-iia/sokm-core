@@ -1,6 +1,6 @@
 use sokm::{DecayMode, EdgeStore, Reindex, SokmConfig, SokmReport};
 
-use crate::config::KernelConfig;
+use crate::config::{KernelConfig, MergeSimilarConfig};
 use crate::growth::{compute_scores, compute_scores_into, grow};
 use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
@@ -566,22 +566,14 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     }
 
     /// Merge pairs of live kernels whose centroids are within `threshold` Euclidean distance.
-    /// Returns the number of merges performed.
+    /// Returns `(merge_count, old→new index map)`.
     ///
-    /// Call `compact()` before calling this method — merging on a graph with extinct kernels
-    /// is undefined (extinct kernels score 0.0 and would be incorrectly included in distance
-    /// comparisons).
+    /// The map covers the post-merge compaction: `map[i] = Some(j)` means original index `i`
+    /// survived as `j`; `map[i] = None` means `i` was merged away. When no merges fire,
+    /// returns an identity map `[Some(0), Some(1), ...]`.
     ///
-    /// # Threshold selection
-    ///
-    /// `threshold ≈ theta_k` is the conservative default. Principled derivation from activation
-    /// overlap (see `docs/theory.md §2`): two kernels are redundant when their mutual activation
-    /// `gaussian(c_i, c_j, sigma)` exceeds `overlap_fraction` (typically `theta_k / 2`).
-    /// Equivalent Euclidean threshold: `threshold = sigma * sqrt(-ln(overlap_fraction))`.
-    ///
-    /// # INVARIANT: must only be called between ticks, same contract as compact().
-    /// Invalidates all previously obtained kernel indices.
-    pub fn merge_similar(&mut self, threshold: f64, w_max: f64) -> usize
+    /// See [`merge_similar`] for the public API that returns only the count.
+    pub fn merge_similar_with_map(&mut self, threshold: f64, w_max: f64) -> (usize, Vec<Option<usize>>)
     where
         S: Reindex,
     {
@@ -605,10 +597,72 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             }
             if !merged { i += 1; }
         }
-        if merge_count > 0 {
-            self.compact_with_map();
-        }
-        merge_count
+        let map = if merge_count > 0 {
+            self.compact_with_map()
+        } else {
+            (0..self.kernels.len()).map(Some).collect()
+        };
+        (merge_count, map)
+    }
+
+    /// Merge pairs of live kernels whose centroids are within `threshold` Euclidean distance.
+    /// Returns the number of merges performed.
+    ///
+    /// Call `compact()` before calling this method — merging on a graph with extinct kernels
+    /// is undefined (extinct kernels score 0.0 and would be incorrectly included in distance
+    /// comparisons).
+    ///
+    /// # Threshold selection
+    ///
+    /// `threshold ≈ theta_k` is the conservative default. Principled derivation from activation
+    /// overlap (see `docs/theory.md §2`): two kernels are redundant when their mutual activation
+    /// `gaussian(c_i, c_j, sigma)` exceeds `overlap_fraction` (typically `theta_k / 2`).
+    /// Equivalent Euclidean threshold: `threshold = sigma * sqrt(-ln(overlap_fraction))`.
+    ///
+    /// # INVARIANT: must only be called between ticks, same contract as compact().
+    /// Invalidates all previously obtained kernel indices.
+    pub fn merge_similar(&mut self, threshold: f64, w_max: f64) -> usize
+    where
+        S: Reindex,
+    {
+        self.merge_similar_with_map(threshold, w_max).0
+    }
+
+    /// Run a maintenance pass: compact extinct kernels, then merge redundant ones if configured.
+    ///
+    /// Call this between ticks — never inside a tick loop. Scheduling is the caller's
+    /// responsibility (e.g. every N ticks, after a training phase, before checkpointing).
+    ///
+    /// No-op when `cfg.merge_similar` is `None`.
+    pub fn maintain(&mut self, cfg: &KernelConfig)
+    where
+        S: Reindex,
+    {
+        self.maintain_with_map(cfg);
+    }
+
+    /// Like [`maintain`], but returns the composed old→new index map.
+    ///
+    /// The map covers two compaction phases:
+    /// - M1: pre-merge compact (removes extinct kernels)
+    /// - M2: post-merge compact (removes kernels absorbed by merge)
+    ///
+    /// The returned map composes M1∘M2: for each original index `i`,
+    /// `map[i] = Some(j)` means `i` survived both phases as index `j`,
+    /// `map[i] = None` means `i` was removed (extinct or merged away).
+    ///
+    /// Returns an empty vec when `cfg.merge_similar` is `None` (no structural change).
+    /// Required by `Modality::maintain` in B29.
+    pub fn maintain_with_map(&mut self, cfg: &KernelConfig) -> Vec<Option<usize>>
+    where
+        S: Reindex,
+    {
+        let Some(ref m) = cfg.merge_similar else { return Vec::new(); };
+        let m1 = self.compact_with_map();
+        let (_count, m2) = self.merge_similar_with_map(m.threshold, m.w_max);
+        m1.iter()
+            .map(|entry| entry.and_then(|i1| m2.get(i1).copied().flatten()))
+            .collect()
     }
 
     /// Spread activation through edges — binary form [Hoya Eq 4.4].
@@ -652,7 +706,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::KernelConfig;
+    use crate::config::{KernelConfig, MergeSimilarConfig};
     use crate::store::DefaultKernelStore;
     use sokm::{HashEdgeStore, SokmConfig};
     use static_assertions::assert_impl_all;
@@ -2040,6 +2094,92 @@ mod tests {
         let merges = g.merge_similar(0.15, 10.0);
         assert_eq!(merges, 2);
         assert_eq!(g.kernel_count(), 1);
+    }
+
+    #[test]
+    fn maintain_noop_when_merge_similar_none() {
+        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.1, merge_similar: None, ..kernel_cfg() };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(g.kernel_count(), 2);
+        g.maintain(&cfg);
+        assert_eq!(g.kernel_count(), 2);
+    }
+
+    #[test]
+    fn maintain_merges_when_configured() {
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(g.kernel_count(), 2);
+        g.maintain(&cfg);
+        assert_eq!(g.kernel_count(), 1);
+    }
+
+    #[test]
+    fn maintain_compacts_before_merge() {
+        // Three kernels: [0.0] and [0.05] close (will merge), [100.0] far (survives).
+        // p1_kernel=1 makes [0.0] and [0.05] extinct after tick t=100.
+        // maintain() must compact first (removing extinct kernels), then merge the
+        // two survivors — but [100.0] is far from everything, so no merge fires.
+        // Final count: 1 (the [100.0] kernel after compact, no merge).
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            p1_kernel: Some(1),
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0],   Some(0), &tp(1,   &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05],  Some(0), &tp(2,   &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[100.0], Some(0), &tp(100, &sokm_cfg(), &cfg, DecayMode::Apply));
+        // kernels at [0.0] and [0.05] are now extinct (inactive for > p1_kernel=1 ticks)
+        // Do NOT call compact() — maintain() must handle it.
+        g.maintain(&cfg);
+        assert_eq!(g.kernel_count(), 1, "only [100.0] kernel survives after compact+merge");
+    }
+
+    #[test]
+    fn maintain_with_map_noop_returns_empty() {
+        let cfg = KernelConfig { merge_similar: None, ..kernel_cfg() };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let map = g.maintain_with_map(&cfg);
+        assert!(map.is_empty());
+    }
+
+    #[test]
+    fn maintain_with_map_covers_both_compacts() {
+        // Two kernels: original indices 0 and 1.
+        // maintain_with_map: compact (M1, identity — no extinct), merge (1 merge),
+        // post-merge compact (M2: index 1 removed → {0→Some(0), 1→None}).
+        // Composed map: [Some(0), None] — original 0 survives as 0, original 1 is gone.
+        //
+        // Survivor is always the lower index: merge_kernels(i, j) keeps i, marks j extinct.
+        // Greedy loop: outer walks i=0,1,...; inner walks j=i+1,...; merge keeps i.
+        // With equal activations (one tick each), kernel 0 absorbs kernel 1.
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let map = g.maintain_with_map(&cfg);
+        assert_eq!(g.kernel_count(), 1);
+        assert_eq!(map.len(), 2, "map covers both original indices");
+        assert_eq!(map[0], Some(0), "original 0 survives as 0");
+        assert_eq!(map[1], None,    "original 1 was merged away");
     }
 
     #[test]

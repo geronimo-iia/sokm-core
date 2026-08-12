@@ -26,7 +26,7 @@ pub mod unit;
 
 // Primary surface — re-exported at crate root for direct use
 pub use activation::{compact, gaussian};
-pub use config::{ActivationFn, KernelConfig, KernelConfigError};
+pub use config::{ActivationFn, KernelConfig, KernelConfigError, MergeSimilarConfig};
 pub use growth::{compute_scores, grow, max_activation, should_grow_direct};
 pub use query::{best_match, predict};
 pub use stm::Stm;
