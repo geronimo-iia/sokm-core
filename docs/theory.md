@@ -89,7 +89,13 @@ B in sokm is not a hard cap. It is the steady-state reached when insertion rate
 ### Caveats
 
 1. **Estimates unvalidated.** The estimated B column requires bench
-   harness to replace with measurements.
+   harness to replace with measurements. Extinction mechanism sensitivity
+   adds a further complication: importance-weighted extinction can reduce
+   steady-state kernel count dramatically depending on threshold calibration
+   — a threshold that removes 70% of kernels in one modality is not
+   equivalent to a conservative `p1_kernel` setting even if both produce
+   the same nominal B. Measurements must specify which extinction mode was
+   active.
 
 2. **Forgetron is analogy, not proof.** The Forgetron's O(√(T·B)) bound is a
    supervised classification result and cannot be cited for sokm.
@@ -110,9 +116,13 @@ B in sokm is not a hard cap. It is the steady-state reached when insertion rate
    not a formal bound. See `examples/eval_cross_modal.rs` and
    `docs/benchmarks.md` §"Cross-Modal Retrieval Benchmark".
 
-4. **`theta_k` and `p1_kernel` interact.** Lower `theta_k` → more insertions →
-   higher B for the same `p1_kernel`. To target a specific B, both parameters
-   must be tuned jointly.
+4. **`theta_k`, `p1_kernel`, and `importance_threshold` interact.** Lower
+   `theta_k` → more insertions → higher B for the same extinction settings.
+   `importance_threshold` adds a third axis: it can remove kernels that
+   `p1_kernel` would retain (low activation count despite recent activity)
+   and retain kernels that `p1_kernel` would remove (high structural
+   importance despite inactivity). To target a specific B, all three
+   parameters must be tuned jointly.
 
 ### References
 
