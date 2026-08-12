@@ -74,22 +74,26 @@ impl ModalNetwork {
 
     /// Add a directed cross-edge store from `src` to `dst`.
     ///
-    /// # Panics
-    /// Panics if `src` or `dst` is out of bounds, or if the edge is already registered.
-    pub fn connect(&mut self, src: usize, dst: usize) {
-        assert!(
-            src < self.modalities.len(),
-            "src modality index out of bounds"
-        );
-        assert!(
-            dst < self.modalities.len(),
-            "dst modality index out of bounds"
-        );
-        assert!(
-            !self.cross.contains_key(&(src, dst)),
-            "cross edge ({src}, {dst}) already registered"
-        );
+    /// # Errors
+    /// Returns `Err` if `src` or `dst` is out of bounds, or if the edge is already registered.
+    pub fn connect(&mut self, src: usize, dst: usize) -> Result<(), NetworkBuildError> {
+        if src >= self.modalities.len() {
+            return Err(NetworkBuildError::CrossEdgeSrcOutOfBounds {
+                src,
+                modality_count: self.modalities.len(),
+            });
+        }
+        if dst >= self.modalities.len() {
+            return Err(NetworkBuildError::CrossEdgeDstOutOfBounds {
+                dst,
+                modality_count: self.modalities.len(),
+            });
+        }
+        if self.cross.contains_key(&(src, dst)) {
+            return Err(NetworkBuildError::CrossEdgeAlreadyRegistered { src, dst });
+        }
         self.cross.insert((src, dst), CrossEdgeStore::new());
+        Ok(())
     }
 
     pub fn modality_count(&self) -> usize {
@@ -323,11 +327,13 @@ impl ModalNetwork {
     }
 }
 
-/// Error returned by [`ModalNetworkBuilder::build`].
+/// Error returned by [`ModalNetworkBuilder::build`] and [`ModalNetwork::connect`].
 #[derive(Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum NetworkBuildError {
     CrossEdgeSrcOutOfBounds { src: usize, modality_count: usize },
     CrossEdgeDstOutOfBounds { dst: usize, modality_count: usize },
+    CrossEdgeAlreadyRegistered { src: usize, dst: usize },
 }
 
 impl std::fmt::Display for NetworkBuildError {
@@ -350,6 +356,9 @@ impl std::fmt::Display for NetworkBuildError {
                     f,
                     "cross edge dst index {dst} out of bounds (modality_count={modality_count})"
                 )
+            }
+            Self::CrossEdgeAlreadyRegistered { src, dst } => {
+                write!(f, "cross edge ({src}, {dst}) already registered")
             }
         }
     }
@@ -482,28 +491,32 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
         // edge a→b exists, b→a does not
         assert_eq!(net.cross_edge_count(a, b), 0); // empty store, no trained edges
         assert_eq!(net.cross_edge_count(b, a), 0); // b→a not registered — returns 0
     }
 
     #[test]
-    #[should_panic(expected = "out of bounds")]
-    fn connect_out_of_bounds_panics() {
+    fn connect_out_of_bounds_returns_err() {
         let mut net = ModalNetwork::new(make_cross_cfg());
         net.add_modality(Box::new(make_modality()));
-        net.connect(0, 99); // 99 out of bounds
+        let result = net.connect(0, 99); // 99 out of bounds
+        assert!(result.is_err());
+        let msg = format!("{}", result.err().unwrap());
+        assert!(msg.contains("99"), "error should mention bad index: {msg}");
     }
 
     #[test]
-    #[should_panic(expected = "already registered")]
-    fn connect_duplicate_panics() {
+    fn connect_duplicate_returns_err() {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
-        net.connect(a, b); // duplicate
+        net.connect(a, b).unwrap();
+        let result = net.connect(a, b); // duplicate
+        assert!(result.is_err());
+        let msg = format!("{}", result.err().unwrap());
+        assert!(msg.contains("already registered"), "error should mention 'already registered': {msg}");
     }
 
     #[test]
@@ -511,7 +524,7 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
         assert!(net.has_connection(a, b));
         assert!(!net.has_connection(b, a)); // directed — reverse not registered
     }
@@ -522,8 +535,8 @@ mod tests {
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
         let c = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
-        net.connect(b, c);
+        net.connect(a, b).unwrap();
+        net.connect(b, c).unwrap();
         let mut edges: Vec<(usize, usize)> = net.connections().collect();
         edges.sort();
         assert_eq!(edges, vec![(0, 1), (1, 2)]);
@@ -576,7 +589,7 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
 
         // Tick repeatedly with same class to grow kernels and form cross edges.
         for t in 0..10u64 {
@@ -651,7 +664,7 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
 
         for t in 0..15u64 {
             let inputs = [
@@ -680,8 +693,8 @@ mod tests {
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
         let c = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
-        net.connect(b, c);
+        net.connect(a, b).unwrap();
+        net.connect(b, c).unwrap();
 
         for t in 0..20u64 {
             let inputs = [
@@ -719,7 +732,7 @@ mod tests {
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
         let c = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
         // No connect(b, c) — path a→b→c has no b→c edge.
         let result = net.recall_path(&[1.0f64], &[a, b, c]);
         assert!(result.is_empty());
@@ -732,7 +745,7 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
 
         for t in 0..15u64 {
             let inputs = [
@@ -812,7 +825,7 @@ mod tests {
         let mut net = ModalNetwork::new(CrossSokmConfig::default());
         net.add_modality(Box::new(make_modality()));
         net.add_modality(Box::new(make_modality()));
-        net.connect(0, 1);
+        net.connect(0, 1).unwrap();
         let report = net.tick(
             &[&[1.0, 0.0], &[0.0, 1.0]],
             &[
@@ -918,8 +931,8 @@ mod tests {
         let mut net = ModalNetwork::new(cross_cfg);
         let a = net.add_modality(Box::new(make_mod()));
         let b = net.add_modality(Box::new(make_mod()));
-        net.connect(a, b);
-        net.connect(b, a);
+        net.connect(a, b).unwrap();
+        net.connect(b, a).unwrap();
 
         // Phase 1: co-train on [0.5] — grows kernels and cross-edges in both modalities.
         for t in 0u64..10 {
@@ -987,7 +1000,7 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_modality()));
         let b = net.add_modality(Box::new(make_modality()));
-        net.connect(a, b);
+        net.connect(a, b).unwrap();
 
         for t in 0..10u64 {
             let inputs = [
@@ -1023,8 +1036,8 @@ mod tests {
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_mod()));
         let b = net.add_modality(Box::new(make_mod()));
-        net.connect(a, b);
-        net.connect(b, a);
+        net.connect(a, b).unwrap();
+        net.connect(b, a).unwrap();
 
         for t in 0..10u64 {
             let inputs = [

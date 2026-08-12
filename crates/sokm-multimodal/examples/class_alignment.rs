@@ -49,8 +49,8 @@ fn main() {
     let mut net = ModalNetwork::new(cross_cfg.clone());
     let audio = net.add_modality(Box::new(make_modality()));
     let semantic = net.add_modality(Box::new(make_modality()));
-    net.connect(audio, semantic);
-    net.connect(semantic, audio);
+    net.connect(audio, semantic).unwrap();
+    net.connect(semantic, audio).unwrap();
 
     let (strengthened_before, next_t) = run_ticks(&mut net, 0, 20);
     let edges_before = net.cross_edge_count(audio, semantic);

@@ -43,8 +43,8 @@ fn main() {
     let mut net = ModalNetwork::new(cross_cfg);
     let audio = net.add_modality(Box::new(make_modality(kernel_cfg.clone())));
     let semantic = net.add_modality(Box::new(make_modality(kernel_cfg)));
-    net.connect(audio, semantic);
-    net.connect(semantic, audio);
+    net.connect(audio, semantic).unwrap();
+    net.connect(semantic, audio).unwrap();
 
     // Phase 1: feed 20 slightly-varied inputs clustered near [1.0, 0.0].
     // theta_k=10.0 means activation << theta_k for any kernel, so every tick grows a new one.

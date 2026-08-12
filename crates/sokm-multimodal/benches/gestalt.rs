@@ -445,8 +445,8 @@ fn make_modal_network(n: usize, d: usize) -> (ModalNetwork, Vec<Vec<f64>>) {
         );
     net.add_modality(Box::new(m0));
     net.add_modality(Box::new(m1));
-    net.connect(0, 1);
-    net.connect(1, 0);
+    net.connect(0, 1).unwrap();
+    net.connect(1, 0).unwrap();
 
     // Each ConfiguredGestaltModality has dim1=d, dim2=d, so tick expects x of len 2*d.
     for i in 0..n {

@@ -19,10 +19,10 @@ fn main() {
     let visual = net.add_modality(Box::new(make_modality()));
     let semantic = net.add_modality(Box::new(make_modality()));
 
-    net.connect(audio, semantic);
-    net.connect(semantic, audio);
-    net.connect(visual, semantic);
-    net.connect(semantic, visual);
+    net.connect(audio, semantic).unwrap();
+    net.connect(semantic, audio).unwrap();
+    net.connect(visual, semantic).unwrap();
+    net.connect(semantic, visual).unwrap();
 
     // Train: present co-occurring stimuli under class 1.
     for t in 0..30u64 {
