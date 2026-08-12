@@ -323,11 +323,12 @@ impl ModalNetwork {
     }
 }
 
-/// Error returned by [`ModalNetworkBuilder::build`].
+/// Error returned by [`ModalNetworkBuilder::build`] and [`ModalNetwork::connect`].
 #[derive(Debug)]
 pub enum NetworkBuildError {
     CrossEdgeSrcOutOfBounds { src: usize, modality_count: usize },
     CrossEdgeDstOutOfBounds { dst: usize, modality_count: usize },
+    CrossEdgeAlreadyRegistered { src: usize, dst: usize },
 }
 
 impl std::fmt::Display for NetworkBuildError {
@@ -350,6 +351,9 @@ impl std::fmt::Display for NetworkBuildError {
                     f,
                     "cross edge dst index {dst} out of bounds (modality_count={modality_count})"
                 )
+            }
+            Self::CrossEdgeAlreadyRegistered { src, dst } => {
+                write!(f, "cross edge ({src}, {dst}) already registered")
             }
         }
     }
