@@ -142,10 +142,68 @@ fn train(
     }
 }
 
+// ─── Evaluation ──────────────────────────────────────────────────────────────
+
+struct Metrics {
+    r1: f64,
+    r5: f64,
+    r10: f64,
+    med_r: f64,
+    mrr: f64,
+}
+
+// Rank-based retrieval metrics.
+// queries[i] is the src-modality input vector for test sample i.
+// query_classes[i] is its class label.
+// "Correct" = any dst kernel in the recall results whose entry in kernel_class
+//   matches query_classes[i].
+// rank = 1-indexed position of the first correct dst kernel (1 = best).
+// If no labelled correct kernel appears: rank = results.len() + 1.
+//
+// Caller extracts query vectors from the test set at the call site — no bool flag.
+// Forward eval: pass x1 slices as queries, src=m0, dst=m1.
+// Reverse eval: pass x2 slices as queries, src=m1, dst=m0.
+fn evaluate(
+    net: &ModalNetwork,
+    queries: &[[f64; DIM]],
+    query_classes: &[u32],
+    kernel_class: &HashMap<(usize, usize), u32>,
+    src: usize,
+    dst: usize,
+) -> Metrics {
+    assert_eq!(queries.len(), query_classes.len());
+    let mut ranks: Vec<usize> = Vec::with_capacity(queries.len());
+    for (q, cls) in queries.iter().zip(query_classes.iter()) {
+        let results = net.recall(src, q.as_slice(), dst);
+        let rank = results
+            .iter()
+            .position(|(ki, _)| kernel_class.get(&(dst, *ki)) == Some(cls))
+            .map(|p| p + 1)
+            .unwrap_or(results.len() + 1);
+        ranks.push(rank);
+    }
+    let n = ranks.len() as f64;
+    let mut sorted = ranks.clone();
+    sorted.sort_unstable();
+    let med_r = if sorted.len() % 2 == 1 {
+        sorted[sorted.len() / 2] as f64
+    } else {
+        let m = sorted.len() / 2;
+        (sorted[m - 1] + sorted[m]) as f64 / 2.0
+    };
+    Metrics {
+        r1:    ranks.iter().filter(|&&r| r <= 1).count()  as f64 / n,
+        r5:    ranks.iter().filter(|&&r| r <= 5).count()  as f64 / n,
+        r10:   ranks.iter().filter(|&&r| r <= 10).count() as f64 / n,
+        med_r,
+        mrr:   ranks.iter().map(|&r| 1.0 / r as f64).sum::<f64>() / n,
+    }
+}
+
 fn main() {
     let mut rng = Rng::new(42);
     let dataset = make_dataset(&mut rng);
-    let (train_set, _test_set) = dataset.split_at(N_TRAIN);
+    let (train_set, test_set) = dataset.split_at(N_TRAIN);
 
     println!("B23 Cross-Modal Retrieval Benchmark");
     println!("  {N_PAIRS} pairs  {N_TRAIN} train  {} test  {N_CLASSES} classes  D={DIM}  sigma={SIGMA}",
@@ -153,15 +211,48 @@ fn main() {
 
     let (mut net, m0, m1) = build_net();
     let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
-
     train(&mut net, train_set, &mut kernel_class);
 
     println!(
-        "  m0 kernels={}  m1 kernels={}  edges 0→1={}  edges 1→0={}  labelled kernels={}",
-        net.kernel_count(m0),
-        net.kernel_count(m1),
-        net.cross_edge_count(m0, m1),
-        net.cross_edge_count(m1, m0),
+        "  m0 kernels={}  m1 kernels={}  edges 0→1={}  edges 1→0={}  labelled={}",
+        net.kernel_count(m0), net.kernel_count(m1),
+        net.cross_edge_count(m0, m1), net.cross_edge_count(m1, m0),
         kernel_class.len(),
     );
+
+    // Extract query vectors explicitly — avoids a bool flag that silently breaks
+    // if src/dst are swapped independently of the query selection.
+    let fwd_q: Vec<[f64; DIM]> = test_set.iter().map(|(x1, _, _)| *x1).collect();
+    let rev_q: Vec<[f64; DIM]> = test_set.iter().map(|(_, x2, _)| *x2).collect();
+    let t_cls: Vec<u32>         = test_set.iter().map(|(_, _, c)| *c).collect();
+
+    let fwd = evaluate(&net, &fwd_q, &t_cls, &kernel_class, m0, m1);
+    let rev = evaluate(&net, &rev_q, &t_cls, &kernel_class, m1, m0);
+    let n_m1 = net.kernel_count(m1).max(1) as f64;
+    let n_m0 = net.kernel_count(m0).max(1) as f64;
+
+    println!("\n| Metric | m0→m1 | m1→m0 | random (m0→m1) |");
+    println!("|--------|-------|-------|----------------|");
+    println!("| R@1    | {:.3}  | {:.3}  | {:.4}          |", fwd.r1,    rev.r1,    1.0 / n_m1);
+    println!("| R@5    | {:.3}  | {:.3}  | {:.4}          |", fwd.r5,    rev.r5,    5.0 / n_m1);
+    println!("| R@10   | {:.3}  | {:.3}  | {:.4}          |", fwd.r10,   rev.r10,  10.0 / n_m1);
+    println!("| MedR   | {:.1}   | {:.1}   | {:.1}            |", fwd.med_r, rev.med_r, n_m1 / 2.0);
+    println!("| MRR    | {:.3}  | {:.3}  | {:.5}         |", fwd.mrr,   rev.mrr,   1.0 / n_m1);
+    let _ = n_m0;
+
+    assert!(
+        fwd.r1 > 0.5,
+        "R@1 fwd={:.3} < 0.5 — check kernel counts and cross-edge counts above",
+        fwd.r1,
+    );
+    assert!(
+        rev.r1 > 0.5,
+        "R@1 rev={:.3} < 0.5 — bidirectional edges: check connect(m1, m0) registered",
+        rev.r1,
+    );
+    println!("\nAll assertions passed.");
+    let delta = (fwd.r1 - rev.r1).abs();
+    if delta > 0.1 {
+        println!("  WARNING: R@1 directional gap = {delta:.3} (> 0.1)");
+    }
 }
