@@ -51,7 +51,7 @@ fn main() {
     let semantic_idx = 1usize;
 
     // Register classes
-    ontology.classes.register(
+    ontology.classes_for_mut(audio_idx).register(
         1,
         ClassEntry {
             name: "bark".into(),
@@ -59,7 +59,7 @@ fn main() {
             created_tick: 0,
         },
     );
-    ontology.classes.register(
+    ontology.classes_for_mut(semantic_idx).register(
         2,
         ClassEntry {
             name: "topic".into(),

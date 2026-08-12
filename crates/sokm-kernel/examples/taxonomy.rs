@@ -63,7 +63,7 @@ fn main() {
         input_dim: Some(2),
         ..Default::default()
     });
-    ontology.classes = registry;
+    *ontology.classes_for_mut(audio_idx) = registry;
 
     println!("\n=== Modality ontology ===");
     for (idx, desc) in ontology.iter() {
@@ -158,7 +158,7 @@ fn main() {
     for i in 0..n {
         let class_str = modality
             .kernel_class(i)
-            .map(|c| ontology.describe_class(c))
+            .map(|c| ontology.classes_for(audio_idx).get_or_name(c))
             .unwrap_or_else(|| "unlabelled".into());
         println!("  kernel {i} → {class_str}");
     }
