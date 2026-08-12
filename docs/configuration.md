@@ -39,6 +39,7 @@ Controls kernel growth, bandwidth, STM, and extinction.
 | `label_inherit_threshold` | `Option<u32>` | `None` | `None` or `Some(> 0)` | Co-activation count for label inheritance [§4.3]. `None` = disabled. |
 | `activation_fn` | `ActivationFn` | `ActivationFn::Gaussian` | — | Activation function: `Gaussian` (exact Hoya) or `Compact` (polynomial, no `exp()`). |
 | `merge_similar` | `Option<MergeSimilarConfig>` | `None` | `None` or valid config | Kernel consolidation for `maintain()`. `None` = maintain skips merge. |
+| `importance_threshold` | `Option<f64>` | `None` | `None` or `Some(> 0)` | Importance-weighted extinction threshold. `None` = age-only (default). See below. |
 
 **Calibration notes:**
 - `theta_k` controls granularity. Low `theta_k` (e.g. `0.01`) → fine-grained, many kernels. High `theta_k` (e.g. `0.5`) → coarse, fewer kernels.
@@ -90,6 +91,36 @@ pub struct MergeSimilarConfig {
 |-------|------|---------|------------|-------|
 | `threshold` | `f64` | — | `> 0` | Centroid distance threshold. Kernels with `dist(c_i, c_j) < threshold` are merged. |
 | `w_max` | `f64` | — | `> 0` | Edge weight ceiling for transferred edges after merge. |
+
+### importance_threshold — importance-weighted extinction
+
+When `Some(t)`, age-only extinction in `tick()` is disabled. Instead, `compact_with_importance()`
+marks kernel `i` extinct when `importance(i) / age(i) < t`, where:
+
+```
+importance(i) = excitation(i) * (1.0 + intra_edge_sum(i) + cross_edge_sum(i))
+age(i)        = current_tick - birth_tick(i) + 1
+```
+
+`excitation` is the lifetime activation count. `intra_edge_sum` is the sum of all intra-modal
+edge weights incident to kernel `i`. `cross_edge_sum` is injected by `ModalNetwork::compact()`
+from `CrossEdgeStore` — zero when called outside a `ModalNetwork`.
+
+**Calibration (D=8, 10-class synthetic task, `sigma_0=0.5`, `theta_k=0.15`):**
+
+| `importance_threshold` | Effect | R@1 |
+|------------------------|--------|-----|
+| `None` (default) | age-only, B23 baseline | 0.963 |
+| `Some(0.05–0.10)` | mild pruning, retrieval quality expected to hold | not yet measured |
+| `Some(0.3)` | too aggressive — m1 collapsed to 1 kernel | 0.120 |
+
+Calibrate against the importance score distribution of your trained network before setting
+a threshold. A safe starting point: run `compact_with_importance` with a very low threshold
+(`Some(0.01)`) and observe how many kernels are removed. Increase gradually.
+
+`importance_threshold` requires `compact_with_importance()` to be called explicitly between
+ticks — it does not fire automatically inside `tick()`. Use `ModalNetwork::compact(idx)` which
+computes cross-edge hints and calls `compact_with_importance` internally.
 
 **Threshold derivation:** for a desired overlap fraction `f` between two Gaussian kernels:
 ```

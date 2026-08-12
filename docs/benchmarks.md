@@ -354,3 +354,7 @@ one-to-one mapping.
 finds the first same-class kernel in the ranked recall list — so multiple kernels per
 class help rather than hurt: more correct targets in the ranked list means rank=1 is
 easier to achieve.
+
+**B19 regression check (2026-08-13):** after merging importance-weighted extinction
+(B19), re-running with `importance_threshold: None` (default) reproduced all metrics
+exactly. The default path is unaffected by B19.
