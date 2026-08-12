@@ -1,3 +1,14 @@
+/// Parameters for automatic kernel consolidation via [`KernelGraph::maintain`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MergeSimilarConfig {
+    /// Euclidean distance threshold below which two kernels are considered redundant.
+    /// Conservative default: set to `theta_k`. See `KernelGraph::merge_similar` doc for
+    /// principled derivation.
+    pub threshold: f64,
+    /// Maximum edge weight after merge. Prevents runaway weight accumulation.
+    pub w_max: f64,
+}
+
 /// Kernel activation function. Selects how similarity K_i(x) is computed.
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ActivationFn {
@@ -39,6 +50,10 @@ pub struct KernelConfig {
     /// Default: `Gaussian`. Switch to `Compact` to eliminate exp() at large kernel counts.
     #[serde(default)]
     pub activation_fn: ActivationFn,
+    /// Parameters for `maintain()` — compact + merge pass driven by the caller.
+    /// `None` = disabled (default). When `Some`, `maintain()` runs compact then merge_similar.
+    #[serde(default)]
+    pub merge_similar: Option<MergeSimilarConfig>,
 }
 
 /// Validation error returned by [`KernelConfig::validate`].
@@ -58,6 +73,10 @@ pub enum KernelConfigError {
         "p1_kernel must be > 0 when set (Some(0) means extinct after zero inactive ticks, almost never intended)"
     )]
     InvalidP1Kernel,
+    #[error("merge_similar.threshold must be > 0, got {0}")]
+    InvalidMergeSimilarThreshold(f64),
+    #[error("merge_similar.w_max must be > 0, got {0}")]
+    InvalidMergeSimilarWMax(f64),
 }
 
 impl Default for KernelConfig {
@@ -71,6 +90,7 @@ impl Default for KernelConfig {
             p1_kernel: None,
             label_inherit_threshold: None,
             activation_fn: ActivationFn::Gaussian,
+            merge_similar: None,
         }
     }
 }
@@ -95,6 +115,14 @@ impl KernelConfig {
         }
         if self.p1_kernel == Some(0) {
             return Err(KernelConfigError::InvalidP1Kernel);
+        }
+        if let Some(ref m) = self.merge_similar {
+            if m.threshold <= 0.0 {
+                return Err(KernelConfigError::InvalidMergeSimilarThreshold(m.threshold));
+            }
+            if m.w_max <= 0.0 {
+                return Err(KernelConfigError::InvalidMergeSimilarWMax(m.w_max));
+            }
         }
         Ok(())
     }
@@ -231,6 +259,39 @@ mod tests {
     fn compact_activation_fn_valid() {
         let cfg = KernelConfig {
             activation_fn: ActivationFn::Compact,
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn merge_similar_none_is_valid() {
+        let cfg = KernelConfig { merge_similar: None, ..KernelConfig::default() };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn merge_similar_zero_threshold_is_invalid() {
+        let cfg = KernelConfig {
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.0, w_max: 1.0 }),
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn merge_similar_zero_w_max_is_invalid() {
+        let cfg = KernelConfig {
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 0.0 }),
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn merge_similar_valid_config() {
+        let cfg = KernelConfig {
+            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_ok());
