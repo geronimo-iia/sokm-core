@@ -277,6 +277,10 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // Step 1: direct activations — extinct kernels score 0.0 [Hoya Rule 3]
         #[cfg(feature = "simd")]
         let scores = self.compute_scores_simd(x, kernel_cfg);
+        #[cfg(feature = "simd")]
+        {
+            self.scores_scratch = scores;
+        }
         #[cfg(not(feature = "simd"))]
         {
             compute_scores_into(&self.kernels, x, kernel_cfg, &mut self.scores_scratch);
@@ -325,7 +329,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         let grew = !any_excited;
         if grew {
             grow(&mut self.kernels, x, kernel_cfg, class);
-            // scores was computed before growth; new kernel (len-1) is not in it — handled below
+            // scores_scratch was computed before growth; new kernel (len-1) is not in it — handled below
             // Newly grown kernel is born active at current_tick.
             self.kernels.touch(self.kernels.len() - 1, current_tick);
             #[cfg(feature = "simd")]
