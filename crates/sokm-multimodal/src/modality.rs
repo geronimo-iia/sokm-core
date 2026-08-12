@@ -100,6 +100,20 @@ where
         merged
     }
 
+    fn maintain(&mut self) -> Vec<Option<usize>> {
+        if self.cfg.kernel.merge_similar.is_none() {
+            return Vec::new();
+        }
+        let n1 = self.graph.kernel_count_modal1();
+        let n2 = self.graph.kernel_count_modal2();
+        let (map1, map2) = self.graph.maintain_with_map(&self.cfg);
+        let new_n1 = self.graph.kernel_count_modal1();
+        let mut merged = Vec::with_capacity(n1 + n2);
+        merged.extend_from_slice(&map1);
+        merged.extend(map2.iter().map(|m| m.map(|i| i + new_n1)));
+        merged
+    }
+
     fn kernel_count(&self) -> usize {
         self.graph.kernel_count_modal1() + self.graph.kernel_count_modal2()
     }
@@ -165,6 +179,17 @@ mod tests {
         }
         let map = m.compact();
         assert_eq!(map.len(), m.kernel_count());
+    }
+
+    #[test]
+    fn gestalt_maintain_noop_returns_empty_map() {
+        let mut m = make(); // default config — merge_similar: None
+        m.tick(
+            &[1.0, 0.0, 0.0, 1.0],
+            &ModalInput { class: Some(1), event_time: 0 },
+        );
+        let map = m.maintain();
+        assert!(map.is_empty());
     }
 
     #[test]

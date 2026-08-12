@@ -42,6 +42,10 @@ where
         self.compact_with_map()
     }
 
+    fn maintain(&mut self) -> Vec<Option<usize>> {
+        self.graph.maintain_with_map(&self.cfg.kernel)
+    }
+
     fn kernel_count(&self) -> usize {
         self.kernel_count()
     }
@@ -117,6 +121,10 @@ where
 
     fn compact(&mut self) -> Vec<Option<usize>> {
         self.graph.compact_with_map()
+    }
+
+    fn maintain(&mut self) -> Vec<Option<usize>> {
+        self.graph.graph.maintain_with_map(&self.graph.cfg.kernel)
     }
 
     fn kernel_count(&self) -> usize {
