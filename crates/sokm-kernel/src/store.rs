@@ -450,8 +450,8 @@ mod tests {
     fn set_sigma_updates_value() {
         let mut store = DefaultKernelStore::new();
         store.push(&[1.0], 0.5, Some(0));
-        store.set_sigma(0, 3.14);
-        assert!((store.sigma(0) - 3.14).abs() < 1e-10);
+        store.set_sigma(0, std::f64::consts::PI);
+        assert!((store.sigma(0) - std::f64::consts::PI).abs() < 1e-10);
     }
 
     #[test]

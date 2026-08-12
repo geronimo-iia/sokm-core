@@ -123,6 +123,11 @@ impl CrossEdgeStore {
     pub fn sources(&self, j: usize) -> Vec<(usize, f64)> {
         <Self as CrossStore>::sources(self, j).collect()
     }
+
+    /// Iterate all stored edges as `(src_idx, dst_idx, weight)`. Order unspecified.
+    pub fn iter_edges(&self) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
+        self.edges.iter().map(|(&(i, j), &(w, _))| (i, j, w))
+    }
 }
 
 impl Default for CrossEdgeStore {
@@ -799,14 +804,14 @@ mod tests {
         s.set(0, 1, 0.5);
         s.set(1, 2, 0.8);
 
-        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         t0.sort_unstable_by_key(|&(j, _)| j);
         assert_eq!(t0, vec![(0, 1.0), (1, 0.5)]);
 
-        let t1: Vec<(usize, f64)> = CrossStore::targets(&s, 1).into_iter().collect();
+        let t1: Vec<(usize, f64)> = CrossStore::targets(&s, 1).collect();
         assert_eq!(t1, vec![(2, 0.8)]);
 
-        let t99: Vec<(usize, f64)> = CrossStore::targets(&s, 99).into_iter().collect();
+        let t99: Vec<(usize, f64)> = CrossStore::targets(&s, 99).collect();
         assert!(t99.is_empty());
     }
 
@@ -815,7 +820,7 @@ mod tests {
         let mut s = CrossEdgeStore::new();
         s.set(0, 1, 0.8);
         s.set(0, 1, 0.0); // remove
-        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         assert!(t.is_empty());
     }
 
@@ -825,7 +830,7 @@ mod tests {
         s.set(0, 1, 0.5);
         s.set(0, 2, 0.3);
         CrossStore::prune_below(&mut s, 0.4); // removes (0,2)
-        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         t.sort_unstable_by_key(|&(j, _)| j);
         assert_eq!(t, vec![(1, 0.5)]);
     }
@@ -838,7 +843,7 @@ mod tests {
         CrossStore::touch(&mut s, 0, 1, 5);
         // (0,2) untouched → last_active=0, current=10, p1=5 → 10-0=10>5 → pruned
         CrossStore::prune_inactive(&mut s, 10, 5);
-        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let mut t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         t.sort_unstable_by_key(|&(j, _)| j);
         assert_eq!(t, vec![(1, 1.0)]);
     }
@@ -848,7 +853,7 @@ mod tests {
         let mut s = CrossEdgeStore::new();
         s.set(1, 1, 0.7);
         s.reindex(&[None, Some(0)], &[None, Some(0)]);
-        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         assert_eq!(t.len(), 1);
         assert!((t[0].1 - 0.7).abs() < 1e-9);
         assert_eq!(t[0].0, 0); // old j=1 → new j=0
@@ -859,7 +864,7 @@ mod tests {
         let mut s = CrossEdgeStore::new();
         let c = CrossSokmConfig::default();
         CrossStore::apply_increments(&mut s, &[(0, 3, c.delta)], &c);
-        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).into_iter().collect();
+        let t: Vec<(usize, f64)> = CrossStore::targets(&s, 0).collect();
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].0, 3);
     }
@@ -879,10 +884,10 @@ mod tests {
         );
 
         let s2: CrossEdgeStore = serde_json::from_str(&json).expect("deserialize");
-        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s2, 0).into_iter().collect();
+        let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s2, 0).collect();
         t0.sort_unstable_by_key(|&(j, _)| j);
         assert_eq!(t0, vec![(1, 0.8), (2, 0.4)]);
-        let t1: Vec<(usize, f64)> = CrossStore::targets(&s2, 1).into_iter().collect();
+        let t1: Vec<(usize, f64)> = CrossStore::targets(&s2, 1).collect();
         assert_eq!(t1, vec![(3, 0.6)]);
     }
 

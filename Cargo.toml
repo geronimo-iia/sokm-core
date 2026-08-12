@@ -29,3 +29,4 @@ criterion = { version = "0.8", features = ["html_reports"] }
 serde_json = { version = "1" }
 static_assertions = "1.1"
 proptest = { version = "1", default-features = false, features = ["std"] }
+nalgebra = { version = "0.33" }

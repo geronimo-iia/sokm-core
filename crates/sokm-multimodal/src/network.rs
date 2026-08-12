@@ -134,6 +134,19 @@ impl ModalNetwork {
         self.cross.keys().copied()
     }
 
+    /// Borrow the `CrossEdgeStore` for the directed edge `src → dst`.
+    /// Returns `None` if the edge is not registered.
+    pub fn cross_store(&self, src: usize, dst: usize) -> Option<&CrossEdgeStore> {
+        self.cross.get(&(src, dst))
+    }
+
+    /// Number of kernels in modality `idx`.
+    /// # Panics
+    /// Panics if `idx >= modality_count()`.
+    pub fn kernel_count(&self, idx: usize) -> usize {
+        self.modalities[idx].kernel_count()
+    }
+
     /// Advance all modalities one tick, then update all cross edges.
     ///
     /// `xs[i]` is the input vector for modality `i`.
