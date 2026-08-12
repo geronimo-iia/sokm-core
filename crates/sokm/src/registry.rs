@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClassEntry {
@@ -72,6 +72,71 @@ impl ClassRegistry {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+/// Key for a directed cross-modal class equivalence declaration.
+///
+/// `(src_modal, src_class) → (dst_modal, dst_class)` means: when `require_class_match`
+/// is enabled, a kernel in `src_modal` with class `src_class` is considered equivalent
+/// to a kernel in `dst_modal` with class `dst_class` for cross-edge strengthening.
+///
+/// Directed: declaring `(0, 1, 1, 2)` does not imply `(1, 2, 0, 1)`.
+/// Callers wanting symmetric alignment call `declare` twice.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct ClassAlignmentKey {
+    pub src_modal: usize,
+    pub src_class: u32,
+    pub dst_modal: usize,
+    pub dst_class: u32,
+}
+
+/// Directed cross-modal class equivalence table.
+///
+/// Advisory — no algorithm state. Owned by the caller (e.g. alongside `NetworkOntology`).
+/// Serialized independently.
+///
+/// # Directed semantics
+/// `declare(src_modal, src_class, dst_modal, dst_class)` declares one directed equivalence.
+/// For bidirectional alignment, call `declare` twice with arguments swapped.
+/// This mirrors the directed cross-edge model: `connect(a, b)` and `connect(b, a)` are separate.
+///
+/// # Stale entries after reclassify
+/// If class ids are renumbered in one modality, alignment entries referencing the old id
+/// become stale. The caller must re-declare alignment after reclassify — cascade-update
+/// is not performed automatically.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ClassAlignment {
+    pairs: HashSet<ClassAlignmentKey>,
+}
+
+impl ClassAlignment {
+    /// Declare a directed equivalence: `src_class` in `src_modal` aligns with
+    /// `dst_class` in `dst_modal`. Idempotent.
+    pub fn declare(&mut self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) {
+        self.pairs.insert(ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class });
+    }
+
+    /// Remove a previously declared equivalence. No-op if not present.
+    pub fn remove(&mut self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) {
+        self.pairs.remove(&ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class });
+    }
+
+    /// Returns true if `src_class` in `src_modal` is declared equivalent to
+    /// `dst_class` in `dst_modal`.
+    #[must_use]
+    pub fn aligned(&self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) -> bool {
+        self.pairs.contains(&ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class })
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize { self.pairs.len() }
+    #[must_use]
+    pub fn is_empty(&self) -> bool { self.pairs.is_empty() }
+
+    /// Iterate all declared equivalences.
+    pub fn iter(&self) -> impl Iterator<Item = &ClassAlignmentKey> {
+        self.pairs.iter()
     }
 }
 
@@ -410,5 +475,46 @@ mod tests {
         // Gap-filled slots 0 and 1 must have empty registries, not panic.
         assert_eq!(o.classes_for(0).get_or_name(1), "class_1");
         assert_eq!(o.classes_for(2).get_or_name(1), "class_1");
+    }
+
+    #[test]
+    fn alignment_declare_and_aligned() {
+        let mut a = ClassAlignment::default();
+        a.declare(0, 1, 1, 2);
+        assert!(a.aligned(0, 1, 1, 2));
+        // Directed — reverse not declared.
+        assert!(!a.aligned(1, 2, 0, 1));
+    }
+
+    #[test]
+    fn alignment_undeclared_returns_false() {
+        let a = ClassAlignment::default();
+        assert!(!a.aligned(0, 1, 1, 2));
+    }
+
+    #[test]
+    fn alignment_declare_twice_is_idempotent() {
+        let mut a = ClassAlignment::default();
+        a.declare(0, 1, 1, 2);
+        a.declare(0, 1, 1, 2);
+        assert_eq!(a.len(), 1);
+    }
+
+    #[test]
+    fn alignment_remove_works() {
+        let mut a = ClassAlignment::default();
+        a.declare(0, 1, 1, 2);
+        assert!(a.aligned(0, 1, 1, 2));
+        a.remove(0, 1, 1, 2);
+        assert!(!a.aligned(0, 1, 1, 2));
+    }
+
+    #[test]
+    fn alignment_is_empty_and_len() {
+        let mut a = ClassAlignment::default();
+        assert!(a.is_empty());
+        a.declare(0, 1, 1, 2);
+        assert_eq!(a.len(), 1);
+        assert!(!a.is_empty());
     }
 }
