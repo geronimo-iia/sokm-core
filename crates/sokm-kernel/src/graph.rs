@@ -5,6 +5,10 @@ use crate::growth::{compute_scores, compute_scores_into, grow};
 use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
 
+fn euclidean_dist(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt()
+}
+
 /// Report from one KernelGraph tick cycle.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -521,6 +525,90 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             self.scores_scratch.resize(self.kernels.len(), 0.0);
         }
         map
+    }
+
+    fn merge_kernels(&mut self, i: usize, j: usize, w_max: f64) {
+        let w_i: f64 = self.edges.neighbors(i).iter().map(|(_, w)| w).sum::<f64>().max(1.0);
+        let w_j: f64 = self.edges.neighbors(j).iter().map(|(_, w)| w).sum::<f64>().max(1.0);
+        let total = w_i + w_j;
+
+        let d = self.kernels.centroid(i).len();
+        let mut new_centroid = vec![0.0; d];
+        for k in 0..d {
+            new_centroid[k] = (w_i * self.kernels.centroid(i)[k] + w_j * self.kernels.centroid(j)[k]) / total;
+        }
+
+        let dist = euclidean_dist(self.kernels.centroid(i), self.kernels.centroid(j));
+        let new_sigma = self.kernels.sigma(i)
+            .max(self.kernels.sigma(j))
+            .max(dist / 2.0);
+
+        let new_excitation = self.kernels.excitation(i) + self.kernels.excitation(j);
+        let new_last = self.kernels.last_activated(i).max(self.kernels.last_activated(j));
+
+        self.kernels.set_centroid(i, &new_centroid);
+        self.kernels.set_sigma(i, new_sigma);
+        self.kernels.set_excitation(i, new_excitation);
+        self.kernels.set_last_activated(i, new_last);
+
+        // BORROW SAFETY: collect before mutating edges
+        let j_neighbours: Vec<(usize, f64)> = self.edges.neighbors(j);
+        for (k, w_jk) in j_neighbours {
+            if k == i || k == j { continue; }
+            let w_ik = self.edges.get_weight(i, k);
+            let w_new = (w_ik + w_jk).min(w_max);
+            self.edges.set_weight(i, k, w_new);
+        }
+
+        self.kernels.mark_extinct(j);
+        #[cfg(feature = "simd")]
+        { self.cache_valid = false; }
+    }
+
+    /// Merge pairs of live kernels whose centroids are within `threshold` Euclidean distance.
+    /// Returns the number of merges performed.
+    ///
+    /// Call `compact()` before calling this method — merging on a graph with extinct kernels
+    /// is undefined (extinct kernels score 0.0 and would be incorrectly included in distance
+    /// comparisons).
+    ///
+    /// # Threshold selection
+    ///
+    /// `threshold ≈ theta_k` is the conservative default. Principled derivation from activation
+    /// overlap (see `docs/theory.md §2`): two kernels are redundant when their mutual activation
+    /// `gaussian(c_i, c_j, sigma)` exceeds `overlap_fraction` (typically `theta_k / 2`).
+    /// Equivalent Euclidean threshold: `threshold = sigma * sqrt(-ln(overlap_fraction))`.
+    ///
+    /// # INVARIANT: must only be called between ticks, same contract as compact().
+    /// Invalidates all previously obtained kernel indices.
+    pub fn merge_similar(&mut self, threshold: f64, w_max: f64) -> usize
+    where
+        S: Reindex,
+    {
+        let mut merge_count = 0;
+        let mut i = 0;
+        while i < self.kernels.len() {
+            if self.kernels.is_extinct(i) { i += 1; continue; }
+            let mut merged = false;
+            let mut j = i + 1;
+            while j < self.kernels.len() {
+                if self.kernels.is_extinct(j) { j += 1; continue; }
+                if self.kernels.class_opt(i) != self.kernels.class_opt(j) { j += 1; continue; }
+                let dist = euclidean_dist(self.kernels.centroid(i), self.kernels.centroid(j));
+                if dist < threshold {
+                    self.merge_kernels(i, j, w_max);
+                    merge_count += 1;
+                    merged = true;
+                    break;
+                }
+                j += 1;
+            }
+            if !merged { i += 1; }
+        }
+        if merge_count > 0 {
+            self.compact_with_map();
+        }
+        merge_count
     }
 
     /// Spread activation through edges — binary form [Hoya Eq 4.4].
@@ -1827,6 +1915,131 @@ mod tests {
             g.kernel_count(),
             "scores_scratch must be resized to kernel_count after compact"
         );
+    }
+
+    #[test]
+    fn merge_returns_zero_on_empty_graph() {
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &kernel_cfg());
+        assert_eq!(g.merge_similar(0.5, 10.0), 0);
+    }
+
+    #[test]
+    fn merge_fires_when_below_threshold() {
+        // Two kernels at distance 0.1, threshold 0.5 → 1 merge, 1 kernel remaining.
+        let cfg = KernelConfig {
+            theta_k: 2.0, // force growth
+            sigma_0: 0.1,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        assert_eq!(g.kernel_count(), 2);
+        let merges = g.merge_similar(0.5, 10.0);
+        assert_eq!(merges, 1);
+        assert_eq!(g.kernel_count(), 1);
+    }
+
+    #[test]
+    fn no_merge_when_above_threshold() {
+        // Two kernels at distance 1.0, threshold 0.5 → 0 merges.
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let merges = g.merge_similar(0.5, 10.0);
+        assert_eq!(merges, 0);
+        assert_eq!(g.kernel_count(), 2);
+    }
+
+    #[test]
+    fn merge_skips_different_class() {
+        // class=Some(0) and class=Some(1), centroids identical → 0 merges.
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(1), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let merges = g.merge_similar(1.0, 10.0);
+        assert_eq!(merges, 0);
+        assert_eq!(g.kernel_count(), 2);
+    }
+
+    #[test]
+    fn merge_inherits_cross_edges() {
+        // Kernels i and j both have an edge to k. After merging i←j,
+        // merged i should have combined weight (capped at w_max).
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Grow 3 kernels
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));   // kernel 0
+        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));  // kernel 1 (close to 0)
+        g.tick(&[100.0], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply)); // kernel 2 (far)
+        // Set edges: 0→2 = 0.3, 1→2 = 0.4
+        g.set_edge(0, 2, 0.3);
+        g.set_edge(1, 2, 0.4);
+        let w_max = 10.0;
+        let merges = g.merge_similar(0.5, w_max);
+        assert_eq!(merges, 1);
+        assert_eq!(g.kernel_count(), 2); // 0 and 2 survive (2 renumbered)
+        // New kernel 0 (merged) should have edge to new kernel 1 (was 2) with combined weight
+        // 0.3 + 0.4 = 0.7, which is below w_max=10.0
+        let new_weight = g.edges().get_weight(0, 1);
+        assert!((new_weight - 0.7).abs() < 1e-10, "merged edge weight: {new_weight}");
+    }
+
+    #[test]
+    fn merge_centroid_is_weighted_average() {
+        // Both kernels isolated (no edges) → w=1.0 fallback each
+        // centroid 0 at [0.0], centroid 1 at [1.0]
+        // expected merged centroid: (1.0*0.0 + 1.0*1.0) / 2.0 = [0.5]
+        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.merge_similar(2.0, 10.0);
+        assert!((g.kernels().centroid(0)[0] - 0.5).abs() < 1e-10,
+            "centroid: {}", g.kernels().centroid(0)[0]);
+    }
+
+    #[test]
+    fn merge_sigma_covers_gap() {
+        // dist=0.4, sigma_i=sigma_j=0.01 → max(0.01, 0.01, 0.2) = 0.2
+        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.4], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.merge_similar(1.0, 10.0);
+        assert!((g.kernels().sigma(0) - 0.2).abs() < 1e-10,
+            "sigma: {}", g.kernels().sigma(0));
+    }
+
+    #[test]
+    fn merge_chain_collapses_via_greedy_restart() {
+        // Three kernels at [0.0], [0.1], [0.18], threshold=0.15
+        // Pass 1: 0 and 1 merge → new centroid ~[0.05]
+        // Restart: dist([0.05], [0.18]) = 0.13 < 0.15 → second merge fires
+        // Total: 2 merges, 1 kernel remaining
+        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.1],  Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.18], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
+        let merges = g.merge_similar(0.15, 10.0);
+        assert_eq!(merges, 2);
+        assert_eq!(g.kernel_count(), 1);
     }
 
     #[test]
