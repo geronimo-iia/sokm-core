@@ -24,6 +24,7 @@ pub trait Modality {
     fn score(&self, x: &[f64]) -> Vec<(usize, f64)>;
     fn tick(&mut self, x: &[f64], input: &ModalInput) -> ModalityReport;
     fn compact(&mut self) -> Vec<Option<usize>>;
+    fn maintain(&mut self) -> Vec<Option<usize>>;
     fn kernel_count(&self) -> usize;
     fn kernel_class(&self, i: usize) -> Option<u32>;
 }
@@ -31,7 +32,8 @@ pub trait Modality {
 
 `score` is pure — no state change. `tick` advances the modality one step. `compact`
 prunes extinct kernels and returns a reindex map (`None` = extinct, `Some(j)` = new
-index). `kernel_class` returns the class label of kernel `i`, or `None` if unlabelled.
+index). `maintain` runs compact + optional merge_similar + compact, returning the
+composed index map. `kernel_class` returns the class label of kernel `i`, or `None` if unlabelled.
 
 `ModalInput` carries what the modality needs from the caller per tick:
 
@@ -196,6 +198,31 @@ for idx in 0..net.modality_count() {
 
 Only call `compact` between ticks, never during. See `docs/invariants.md` invariants
 #2 and #11.
+
+## maintain() lifecycle
+
+`maintain()` is a higher-level maintenance pass that combines compaction and optional
+kernel consolidation (`merge_similar`). It is caller-driven — never called inside `tick()`.
+
+```rust
+// Call between ticks: after a training phase, every N ticks, or before checkpointing.
+net.maintain();
+```
+
+`ModalNetwork::maintain()`:
+1. Calls `maintain()` on every registered modality (compact → merge_similar → compact).
+2. Reindexes all cross edges using the composed index maps from each modality.
+
+Cross-edge indices are valid again after `maintain()` returns. No cross-edge data is lost
+unless a kernel was extinct (weight = 0) or merged into another kernel.
+
+**Trait method:** `Modality::maintain(&mut self) -> Vec<Option<usize>>` — all adapters
+implement this. The returned map is the composed M1∘M2 index map (pre-merge compact ∘
+post-merge compact). `ModalNetwork::maintain()` consumes these maps to reindex cross edges.
+
+Configure merge behaviour via `KernelConfig::merge_similar: Option<MergeSimilarConfig>`.
+`None` (default) means `maintain()` only compacts — no merge scan. See
+`docs/configuration.md` for `MergeSimilarConfig` and `docs/algorithm.md` §13.
 
 ## event_time contract
 

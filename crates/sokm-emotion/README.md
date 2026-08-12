@@ -32,8 +32,8 @@ the correct Hoya update order (kernel tick → per-kernel update → global stat
 - **Attentive condition** — gates whether the system is focused or distressed [Hoya Eq. 10.7]
 - **Salience scoring** — per-kernel multiplier for emotion-weighted recall (enabled via `alpha > 0`)
 - **Pluggable `GlobalEmotionPolicy`** — `IdentityPolicy` (exact Hoya), `ClampPolicy`, `DecayPolicy`
-- **`impl Modality for EmotionalKernelGraph`** — direct `Modality` implementation using `emotion.optimal` as `e_target`; enables use in `ModalNetwork`
-- **`EmotionalConfiguredModality`** — adapter with mutable `e_target` for phase-driven variation (Hoya HA-GRNN training phases)
+- **`impl Modality for EmotionalKernelGraph`** — direct `Modality` implementation using `emotion.optimal` as `e_target`; enables use in `ModalNetwork`; `maintain()` reindexes `EmotionStore` in lockstep with kernel compaction/merge
+- **`EmotionalConfiguredModality`** — adapter with mutable `e_target` for phase-driven variation (Hoya HA-GRNN training phases); `maintain()` delegates to the underlying graph
 
 ## Usage
 
@@ -173,6 +173,8 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | `EmotionalKernelGraph::is_attentive()` | Whether attentive condition holds |
 | `EmotionalKernelGraph::propagate_soft(x)` | Score all kernels then spread activation through edges |
 | `EmotionalKernelGraph::compact()` | Merge pending edges into CSR; returns pruned count |
+| `EmotionalKernelGraph::maintain(cfg)` | compact → merge_similar → compact; reindexes `EmotionStore` in lockstep; returns composed index map |
+| `EmotionalConfiguredModality::maintain()` | `Modality::maintain` impl; delegates to `EmotionalKernelGraph::maintain` |
 | `salience(emotions, activated, alpha)` | Compute per-kernel salience scores |
 | `EmotionConfig` | `lambda_e`, `theta_e`, `optimal`, `alpha` |
 | `EmotionalGraphConfig` | Bundles `sokm`, `kernel`, `emotion` configs |

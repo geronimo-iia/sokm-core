@@ -37,6 +37,8 @@ Controls kernel growth, bandwidth, STM, and extinction.
 | `stm_capacity` | `usize` | `16` | `> 0` | STM size N_{s,max}. Eviction = min excitation count [p.164]. |
 | `p1_kernel` | `Option<u64>` | `None` | `None` or `Some(> 0)` | Kernel inactivity extinction. `None` = disabled. |
 | `label_inherit_threshold` | `Option<u32>` | `None` | `None` or `Some(> 0)` | Co-activation count for label inheritance [§4.3]. `None` = disabled. |
+| `activation_fn` | `ActivationFn` | `ActivationFn::Gaussian` | — | Activation function: `Gaussian` (exact Hoya) or `Compact` (polynomial, no `exp()`). |
+| `merge_similar` | `Option<MergeSimilarConfig>` | `None` | `None` or valid config | Kernel consolidation for `maintain()`. `None` = maintain skips merge. |
 
 **Calibration notes:**
 - `theta_k` controls granularity. Low `theta_k` (e.g. `0.01`) → fine-grained, many kernels. High `theta_k` (e.g. `0.5`) → coarse, fewer kernels.
@@ -58,6 +60,50 @@ recallable at R@1 > 0.90. Full analysis in `docs/theory.md` §2.
 
 For D > 8, fixed `sigma_0` becomes unreliable — nearest-neighbour distances
 concentrate and capacity degrades. Enable the Hoya §3.4 σ update rule instead.
+
+### ActivationFn
+
+```rust
+pub enum ActivationFn {
+    Gaussian,  // K_i(x) = exp(-‖x−c‖² / σ²)         — exact Hoya [Eq 3.8]
+    Compact,   // K_i(x) = (1 − ‖x−c‖² / (q·σ²))²   — cheaper, finite support [Eq 3.10]
+}
+```
+
+`Compact` removes the `exp()` call per kernel — meaningful at large N×D. Use `Gaussian` for
+correctness parity with Hoya; use `Compact` when profiling confirms `exp()` is a bottleneck
+(B15: 55% self-time at 10k×512d). See `docs/algorithm.md` §1.
+
+### MergeSimilarConfig
+
+Controls `KernelGraph::merge_similar` — the kernel consolidation step invoked by `maintain()`.
+`None` (default) skips the merge step entirely.
+
+```rust
+pub struct MergeSimilarConfig {
+    pub threshold: f64,  // merge kernels whose centroids are within this distance
+    pub w_max: f64,      // transferred edge weights clamped to this ceiling
+}
+```
+
+| Field | Type | Default | Constraint | Notes |
+|-------|------|---------|------------|-------|
+| `threshold` | `f64` | — | `> 0` | Centroid distance threshold. Kernels with `dist(c_i, c_j) < threshold` are merged. |
+| `w_max` | `f64` | — | `> 0` | Edge weight ceiling for transferred edges after merge. |
+
+**Threshold derivation:** for a desired overlap fraction `f` between two Gaussian kernels:
+```
+threshold = σ * sqrt(-2 * ln(f))
+```
+Conservative default: set `threshold = theta_k`. This merges only kernels whose Gaussian overlap
+already exceeds `theta_k`. See `docs/theory.md` §2 for the capacity curve context.
+
+**Merge rule:**
+- Centroid: edge-weight-weighted average of `c_i` and `c_j`
+- Sigma: `max(σ_i, σ_j, dist/2)`
+- Edges from `j` transferred to `i`, clamped to `w_max`
+
+See `docs/algorithm.md` §12 for the full merge algorithm.
 
 
 ## EmotionConfig — emotion layer (`sokm-emotion`)

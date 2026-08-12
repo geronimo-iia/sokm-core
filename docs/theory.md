@@ -173,6 +173,22 @@ discrimination between similar patterns.
 | Compact representation | 0.6 | 0.20 | 512+ capacity, tighter `theta_k` keeps kernel count lower |
 | High-precision recall | 0.7 | 0.25 | 512+ capacity, good σ/θ_k balance |
 
+### merge_similar as capacity management
+
+When the kernel count approaches saturation (many kernels, shrinking inter-kernel distances),
+`merge_similar` is the practical response. Kernels whose centroids are within `threshold` of
+each other cover overlapping regions — merging them recovers capacity without discarding
+learned associations.
+
+Threshold selection from this table: pick a `(sigma_0, theta_k)` pair, then set
+`threshold = sigma_0 * sqrt(-2 * ln(f))` for an overlap fraction `f ∈ (0, 1)`.
+Conservative starting point: `threshold = theta_k`. This merges only pairs whose
+Gaussian response already exceeds the growth threshold — a safe floor that avoids
+merging discriminatively distinct kernels.
+
+Call `maintain()` (not `tick()`) to trigger the merge scan. See `docs/algorithm.md` §12–13
+and `docs/configuration.md` for `MergeSimilarConfig`.
+
 ### Caveats
 
 1. **D=8 only.** As D grows, nearest-neighbour distances concentrate and a

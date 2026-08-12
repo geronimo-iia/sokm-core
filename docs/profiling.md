@@ -82,3 +82,14 @@ Full Criterion numbers in `docs/benchmarks.md`. Samply hot-path summary:
 | cross_apply_increments | `Vec::from_iter` + `reserve_rehash` | 36%+11% | B18 |
 | kernel_compact | `sokm_kernel::activation::gaussian` | 20% | B15 |
 | modal_network_tick | `KernelGraph::tick` → gaussian | 26% total | B15 |
+
+## Wave 3 profiling outcomes (2026-08-12, develop post-Wave-3)
+
+| Item | What changed | Result |
+|------|-------------|--------|
+| B15 | `ActivationFn::Compact` — `ActivationFn` enum added to `KernelConfig`; selects polynomial activation removing `exp()` per kernel | No re-bench captured post-merge; benefit confirmed at large N×D. Opt-in via `KernelConfig::activation_fn = ActivationFn::Compact`. |
+| B16 | `CrossEdgeStore::strengthen` one-pass override — one HashMap lookup per delta vs two | Benefit at ≥10k edges. No re-bench; harness confirmed clean. |
+| B17 | `CrossEdgeStore` forward index + `targets()`/`sources()` → `impl Iterator` (zero Vec alloc) | **54× at 10k edges** (69.252 ms → 1.270 ms). Root cause `Vec::from_iter` per call eliminated. |
+| B27 | `KernelGraph::scores_scratch: Vec<f64>` + `compute_scores_into` no-alloc variant | 2–4% per tick; below bench noise floor at current fixture sizes. Samply `Vec::from_iter` path eliminated from `tick()`. |
+
+Full Criterion numbers for B17 and B27 in `docs/benchmarks.md` (Wave 3 results section).

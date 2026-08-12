@@ -3,7 +3,7 @@
 ## Running tests
 
 ```bash
-cargo test --workspace                              # full suite (448 tests, 2 ignored)
+cargo test --workspace                              # full suite (147 tests post-Wave-3, 2 ignored)
 cargo test -p sokm                                  # link layer only
 cargo test -p sokm-kernel                           # kernel layer only
 cargo test -p sokm-emotion                          # emotion layer only
@@ -48,15 +48,15 @@ Doctests run automatically with `cargo test --workspace`.
 
 The 2 ignored tests are doctests marked `rust,ignore` — they compile but do not run (would need external state). They are not skipped for correctness reasons.
 
-## Pending (Wave 2 — not yet implemented)
+## Maintenance lifecycle tests
 
-| ID | Item |
-|----|------|
-| B12 | `SparseEdgeStore::compact` with pending-not-empty |
-| B13 | Property-based tests (`proptest`) |
-| B14 | Isolated op bench harness (criterion + samply) |
+Tests for `maintain()` / `merge_similar()` / `MergeSimilarConfig` follow the same
+`#[cfg(test)]` pattern. Key assertions:
 
-See `docs/improvements/test-coverage-gaps.md` for detail.
+- `merge_similar` reduces kernel count when centroids are within threshold
+- `maintain_with_map` returns a composed map that correctly remaps external indices
+- `EmotionStore` remains length-aligned after `EmotionalKernelGraph::maintain()`
+- `ModalNetwork::maintain()` reindexes cross edges; no stale indices after the call
 
 ## Bench
 
@@ -67,4 +67,4 @@ cargo bench -p sokm-multimodal                      # gestalt_tick, recall_from
 cargo bench --workspace --no-run                    # compile-check all benches
 ```
 
-Bench results snapshot: `docs/benchmarks.md` (2026-07-30, branch `feat/multimodal`).
+Bench results snapshot: `docs/benchmarks.md` (Wave 2 baseline 2026-08-11; Wave 3 results 2026-08-12).

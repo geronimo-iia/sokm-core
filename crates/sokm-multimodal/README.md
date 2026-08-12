@@ -34,6 +34,8 @@ edges strengthen/decay/prune — prevents intra-tick order dependency.
 
 - **`GestaltKernelGraph`** — two coupled SOKM modalities, bidirectional recall, O(1) reverse-index
 - **`ModalNetwork`** — N-modality network (`Box<dyn Modality>`), directed topology, `connect(src, dst)`, two-phase tick
+- **`ModalNetwork::maintain()`** — maintenance pass across all modalities (compact → merge_similar → compact) then reindexes all cross edges; caller-driven, not in tick()
+- **`GestaltKernelGraph::maintain_with_map(cfg) -> (map1, map2)`** — maintenance pass for both modalities; returns composed index maps for external reindexing
 - **Cross-modal Hebbian edges** — strengthen on co-activation, decay each tick (`xi`), prune by weight (`min_weight`) or inactivity (`p1`)
 - **Multi-hop recall** — `recall(src, x, dst)` single-hop; `recall_path(x, &[a,b,c])` arbitrary chain
 - **Topology queries** — `has_connection(src, dst)`, `connections()` iterator over registered edges
@@ -321,6 +323,7 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `ModalNetwork::recall(src, x, dst)` | Score `src` with `x`, propagate to `dst`. Returns `(kernel_idx, score)` sorted descending |
 | `ModalNetwork::recall_path(x, &[usize])` | Multi-hop recall through a chain of modality indices |
 | `ModalNetwork::compact(idx)` | Compact modality at `idx`; reindexes all cross edges referencing it |
+| `ModalNetwork::maintain()` | Maintenance pass: calls `maintain()` on every modality, then reindexes all cross edges with composed maps |
 | `ModalNetwork::has_connection(src, dst)` | True if the directed edge is registered |
 | `ModalNetwork::connections()` | Iterate over all registered `(src, dst)` pairs |
 | `ModalNetworkBuilder::new(cross_cfg)` | Start builder for reconstruction from serialised components |
@@ -342,6 +345,8 @@ Analytical `CrossEdgeStore` memory estimate at 1k/10k/100k/500k edges (~99 bytes
 | `GestaltKernelGraph::recall_from_modal2(x2, &cfg)` | Score all modal1 kernels from a modal2 cue via O(1) reverse index |
 | `GestaltKernelGraph::compact()` | Prune extinct kernels in both modalities; reindex cross edges atomically. Returns `(pruned1, pruned2)` |
 | `GestaltKernelGraph::compact_with_map()` | Like `compact()` but returns `(map1, map2)` — index remappings for both modalities |
+| `GestaltKernelGraph::maintain_with_map(cfg)` | Full maintenance (compact → merge_similar → compact) on both modalities; returns `(map1, map2)` |
+| `ConfiguredGestaltModality::maintain()` | `Modality::maintain` impl; wraps `GestaltKernelGraph::maintain_with_map` |
 | `GestaltKernelGraph::modal1()` | Read-only access to the modal1 `KernelGraph` |
 | `GestaltKernelGraph::modal2()` | Read-only access to the modal2 `KernelGraph` |
 | `GestaltKernelGraph::cross_edges()` | Read-only access to the `CrossEdgeStore` |

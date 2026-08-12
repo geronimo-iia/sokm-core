@@ -26,6 +26,10 @@ K_i(x) = (1 − ‖x − c‖² / (q · σ²))²   if ‖x − c‖² < q · σ�
 
 Code: `activation::gaussian`, `activation::compact` in `sokm-kernel`.
 
+`KernelConfig::activation_fn: ActivationFn` selects between the two at construction time.
+`ActivationFn::Gaussian` (default) — exact Hoya. `ActivationFn::Compact` — cheaper polynomial,
+removes `exp()` per kernel; beneficial at large N×D. See `docs/configuration.md` for the field.
+
 ## 2. Growth Rule [Hoya Step 2.1]
 
 New kernel added only when no existing kernel is excited. A kernel is excited if:
@@ -265,6 +269,68 @@ score-product weighting would double-penalize weak cross-modal activations. Inte
 
 **Inactivity pruning**: edge (i,j) removed if `current_tick - last_active > p1`.
 [Hoya Rule 3] [INFERRED]
+
+## 12. merge_similar — Kernel Consolidation [EXTENSION]
+
+Greedy O(n²) scan. For each kernel `i` (ascending), if not yet merged:
+scan all `j > i` (not yet merged). If `dist(c_i, c_j) < threshold`, merge `j` into `i`:
+
+- **Centroid**: edge-weight-weighted average of `c_i` and `c_j`
+- **Sigma**: `max(σ_i, σ_j, dist/2)`
+- **Edges**: all edges from `j` transferred to `i`, clamped to `w_max`
+
+After the full scan, one `compact()` pass removes all merged-out (extinct) kernels.
+
+```
+merge_i(x) = Σ_k  w_k · c_k  /  Σ_k w_k    where k ∈ {i, j}
+σ_merged   = max(σ_i, σ_j, ‖c_i − c_j‖ / 2)
+```
+
+`KernelGraph::merge_similar(threshold, w_max) -> usize` — merge count.
+`KernelGraph::merge_similar_with_map(threshold, w_max) -> (usize, Vec<Option<usize>>)` — merge count + compaction map.
+
+**Threshold derivation** (from `docs/theory.md` §2):
+For a desired overlap fraction `f` between two Gaussian kernels at distance `d`:
+```
+threshold = σ * sqrt(-2 * ln(f))
+```
+Conservative default: `threshold = theta_k`. See `docs/configuration.md` for `MergeSimilarConfig`.
+
+## 13. maintain() — Maintenance Lifecycle [EXTENSION]
+
+`tick()` is the hot path. `compact()` and `merge_similar()` do NOT belong in it.
+`maintain()` is caller-driven: call between ticks, every N ticks, after a training phase,
+or before checkpointing.
+
+```
+maintain(cfg) = compact() → merge_similar(threshold, w_max) → compact()
+```
+
+The pre-merge compact removes extinct kernels before the merge scan (cheaper O(n²)).
+The post-merge compact removes merged-out kernels.
+
+`maintain_with_map(cfg) -> Vec<Option<usize>>` returns the composed index map M1∘M2:
+- M1 = pre-merge compact map
+- M2 = post-merge compact map
+
+Composition: `map[old_i] = M2[M1[old_i]]`.
+
+**`ModalNetwork::maintain()`** drives `maintain()` across all modalities then reindexes
+all cross edges with the composed maps. See `docs/composition.md` and `docs/cross-modal.md`.
+
+Trait surface:
+
+| Type | Method | Notes |
+|------|--------|-------|
+| `Modality` | `maintain(&mut self) -> Vec<Option<usize>>` | Trait method; all adapters implement |
+| `ConfiguredModality` | `maintain` | delegates to `KernelGraph::maintain` |
+| `EmotionalConfiguredModality` | `maintain` | reindexes `EmotionStore` in lockstep |
+| `EmotionalKernelGraph` | `maintain` | direct impl; emotion store reindexed |
+| `GestaltKernelGraph` | `maintain_with_map(cfg) -> (map1, map2)` | both modalities + cross reindex |
+| `ConfiguredGestaltModality` | `maintain` | wraps `GestaltKernelGraph::maintain_with_map` |
+| `ModalNetwork` | `maintain()` | maintain all modalities + reindex cross edges |
+
+Config: `KernelConfig::merge_similar: Option<MergeSimilarConfig>`. `None` = maintain skips merge.
 
 ## Reference
 

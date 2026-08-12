@@ -229,6 +229,57 @@ involving that modality on the next compact. No panic — silent data loss.
 
 ---
 
+## 13. maintain() only valid between ticks
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::maintain`, `KernelGraph::maintain_with_map`
+
+**Rule:** `maintain()` must never be called during a tick — it calls `compact()` internally,
+which is subject to Invariant #2. Calling `maintain()` during a tick corrupts the same
+in-flight structures that `compact()` would.
+
+**What breaks:** same as Invariant #2 — propagation scratch, STM, and activated lists hold
+live kernel indices that compact would silently invalidate.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `maintain()` doc comment.
+- By composition: `maintain()` calls `compact_with_map()`, so Invariant #2 applies transitively.
+
+---
+
+## 14. Post-maintain() cross-edge indices are valid
+
+**Location:** `sokm-multimodal/src/network.rs` — `ModalNetwork::maintain()`
+
+**Rule:** After `ModalNetwork::maintain()` returns, all cross-edge kernel indices are valid
+for the post-maintain kernel layout. `ModalNetwork::maintain()` reindexes every `CrossEdgeStore`
+using the composed maps returned by each modality's `maintain()` call. Cross edges referencing
+merged or extinct kernel indices are dropped automatically.
+
+**What breaks:** Calling `recall`, `tick`, or inspecting cross edges after a per-modality
+`maintain()` without calling `ModalNetwork::maintain()` would use stale kernel indices —
+the same class of error as Invariants #9 and #11 for compact.
+
+**Where enforced in code:**
+- `sokm-multimodal/src/network.rs` — `maintain()` reindex pass, mirrors the compact reindex in Invariant #11.
+
+---
+
+## 15. merge_similar only merges live kernels
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::merge_similar`
+
+**Rule:** `merge_similar` only considers kernels that are not marked extinct. Extinct kernels
+(score = 0.0 on all ticks) must be removed by a prior `compact()` call before `merge_similar`
+runs. `maintain()` guarantees this ordering: it calls compact before merge_similar.
+
+**What breaks:** Merging an extinct kernel into a live kernel would resurrect extinct state
+(centroid, sigma, edges) and corrupt the resulting merged kernel.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `maintain_with_map()` calls `compact_with_map()` before `merge_similar_with_map()`.
+
+---
+
 ## 12. Birth-tick emotion lag: newly-grown kernel excluded from global emotion update
 
 **Location:** `sokm-emotion/src/graph.rs` — `EmotionalKernelGraph::tick()`

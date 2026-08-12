@@ -19,7 +19,7 @@ This crate is the foundation layer. For kernel units and growth, see
 - **Prune** — removes edges below a weight floor or inactive beyond `p1` ticks [Hoya §4]
 - **Propagate** — spreads activation through the graph, binary or soft [Hoya Eqs. 4.3–4.4]
 - **`tick`** — runs all four steps in one call; `DecayMode::Skip` bypasses decay (use for bulk import); `DecayMode::Freeze` exits immediately with no strengthen, decay, or prune (use for inference-time read-only ticks)
-- **`Modality` trait** — object-safe contract for any SOKM modality: `score`, `tick`, `compact`, `kernel_count`, `kernel_class`; `Send + Sync` — `Box<dyn Modality>` is thread-safe
+- **`Modality` trait** — object-safe contract for any SOKM modality: `score`, `tick`, `compact`, `maintain`, `kernel_count`, `kernel_class`; `Send + Sync` — `Box<dyn Modality>` is thread-safe
 - **`ModalInput`** — `{ class: Option<u32>, event_time: u64 }` — input to `Modality::tick`
 - **`ModalityReport`** — `{ activated, grew, newly_extinct, newly_labelled, event_time }` — output of `Modality::tick`; `#[non_exhaustive]`, construct via `ModalityReport::new`
 - **`ClassRegistry`** — human-readable name map for class `u32` ids; advisory, never in hot path
@@ -197,7 +197,7 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 
 | Symbol | Description |
 |--------|-------------|
-| `Modality` | Object-safe trait: `score`, `tick`, `compact`, `kernel_count`, `kernel_class` |
+| `Modality` | Object-safe trait: `score`, `tick`, `compact`, `maintain`, `kernel_count`, `kernel_class` |
 | `ModalInput` | `{ class: Option<u32>, event_time: u64 }` |
 | `ModalityReport` | `#[non_exhaustive]` — construct via `ModalityReport::new(activated, grew, newly_extinct, newly_labelled, event_time)` |
 | `ModalityReport::activated` | `Vec<(usize, Option<u32>)>` — `(kernel_idx, class)` for each activated kernel |

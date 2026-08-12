@@ -175,6 +175,25 @@ for idx in 0..net.modality_count() {
 
 See invariants #2 and #11 in `docs/invariants.md`.
 
+## maintain() and cross-edge reindexing
+
+`ModalNetwork::maintain()` is the higher-level alternative to calling `compact()` per
+modality. It runs the full maintenance pass (compact → merge_similar → compact) on
+every modality, then reindexes all cross edges using the composed index maps.
+
+```rust
+// After a training phase — one call handles all modalities and cross edges.
+net.maintain();
+```
+
+Differences from `compact(idx)`:
+- Covers all modalities in one call (no loop needed).
+- Also consolidates near-duplicate kernels via `merge_similar` when `KernelConfig::merge_similar` is set.
+- Cross edges referencing merged kernels are transferred to the surviving kernel and reindexed.
+
+After `maintain()` returns, all cross-edge kernel indices are valid for the new layout.
+See invariants #13–15 in `docs/invariants.md` and `docs/composition.md` for the lifecycle pattern.
+
 ## Serialization pattern
 
 `CrossEdgeStore` is serializable (with `serde` feature). The topology is not stored
