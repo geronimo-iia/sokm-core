@@ -265,3 +265,37 @@ Root cause eliminated: `Vec::from_iter` per `targets()` call replaced by direct 
 No re-bench captured post-merge — bench harness confirmed clean (`cargo bench -- --test` passes).
 B15 benefit visible at large N×D (removes `exp()` per kernel when `Compact` selected).
 B16 benefit at ≥10k edges (one HashMap lookup per delta vs two).
+
+## B27 — compute_scores scratch buffer (2026-08-12)
+
+`scores_scratch: Vec<f64>` added to `KernelGraph`. `compute_scores_into` writes in-place via
+`iter_mut().enumerate()`; `fill_scores_simd` writes SIMD output into scratch. Single `.to_vec()`
+clone per tick at the end for `KernelTickReport::scores`.
+
+### compute_scores bench (free function — still allocates)
+
+The `compute_scores` bench calls the free function directly, not `tick()`. Measures allocation
+overhead in isolation. Modest improvement from cache/allocator effects.
+
+| N | D=64 | D=256 | D=512 |
+|---|------|-------|-------|
+| 100 | 2.49 µs | 11.9 µs | 29.9 µs |
+| 1000 | 23.1 µs | 117.0 µs | 297.1 µs |
+| 10000 | 236.3 µs | 1.174 ms | 2.970 ms |
+
+vs Wave 2: −2% to −4% (within noise at small N, consistent at 10k).
+
+### modal_network_tick bench
+
+High variance (±7–29% CI) — Criterion cannot resolve the ~2–4% signal at current fixture sizes.
+No statistically significant change detected. Raw numbers at 1000×256 range 780–1004 µs across
+20 samples.
+
+**Interpretation:** B27 removes one `Vec<f64>` alloc per `tick()` call (800B at 100 kernels,
+8KB at 1k, 80KB at 10k). Savings are 2–4% — below `modal_network_tick` bench noise floor.
+Real gain accumulates in tight training loops (millions of ticks) or at 10k+ kernels not covered
+by current fixture. Samply baseline for `compute_scores` bench was 57% total samples in
+`Vec::from_iter` — that path is eliminated from `tick()`.
+
+`compute_scores` free function, `KernelTickReport`, `propagate`, `propagate_soft` unchanged.
+147 tests passing, `cargo clippy -- -D warnings` clean.
