@@ -4,7 +4,6 @@ Invariants that must hold across the entire codebase. Each entry names the
 invariant, states where it is enforced, and explains what breaks if it is
 violated.
 
----
 
 ## 1. Same-class strengthening filter
 
@@ -28,7 +27,6 @@ warning. The edge store silently accumulates weights between unrelated concepts.
   filter. The `matches!` pattern explicitly excludes `None == None` pairs.
 - `sokm/src/ops.rs` — `strengthen()` doc comment.
 
----
 
 ## 2. compact() must only be called between ticks
 
@@ -53,11 +51,12 @@ silent — no panic, wrong learning.
 - `sokm-kernel/src/stm.rs` — `reindex()` doc comment (called only by
   `compact_with_map`).
 
----
 
-## 3. CSR and pending are mutually exclusive per edge
+## 3. \[SparseEdgeStore internal\] CSR and pending are mutually exclusive per edge
 
 **Location:** `sokm/src/sparse.rs` — `SparseEdgeStore`
+
+**Scope:** This is an implementation invariant of `SparseEdgeStore` only. It is **not** a contract on the `EdgeStore` trait; `HashEdgeStore` and other implementations are unaffected.
 
 **Rule:** For any canonical edge key `(a, b)` with `a <= b`, the key is present
 in at most one of `csr_index` or `pending` at any time. Never both.
@@ -78,7 +77,6 @@ all propagation computations. Strengthening would overshoot `w_max`.
 - `sokm/src/sparse.rs` — struct-level `INVARIANT` comment.
 - `sokm/src/sparse.rs` — `set_weight` and `apply_increments` implementations.
 
----
 
 ## 4. p1 boundary semantics: strict greater-than
 
@@ -101,7 +99,6 @@ lifetime by one tick relative to the algorithm specification.
 - `sokm/src/store.rs` — `HashEdgeStore::prune_inactive()` implementation.
 - Locked by test: `prune_exact_p1_boundary_not_pruned` in `sokm/src/ops.rs`.
 
----
 
 ## 5. prop_scratch is fully zeroed at the end of every tick
 
@@ -132,7 +129,6 @@ them. This suppresses growth incorrectly and corrupts the excited check.
   `compact_with_map()`.
 - Locked by test: `prop_scratch_does_not_leak_between_ticks`.
 
----
 
 ## 6. EmotionStore length equals kernel count at all times
 
@@ -161,7 +157,6 @@ reads and salience computations silently.
   `graph.compact_with_map()` and reindexes `emotions` in lockstep.
 - Locked by tests: `emotion_store_grows_with_kernel`, `compact_preserves_emotion_store_len`.
 
----
 
 ## 7. KernelTickReport::scores reused for global emotion update — no second gaussian scan
 
@@ -187,7 +182,6 @@ pattern from being introduced).
   Step 3 (`update_global_emotion(&report.scores, ...)`).
 - `sokm-kernel/src/graph.rs` — `KernelTickReport::scores` field doc comment.
 
----
 
 ## Cross-modal invariants (sokm-multimodal)
 
@@ -200,7 +194,6 @@ Edges exist iff `weight > 0.0`. `set(i, j, 0.0)` removes the entry.
 **#10** `touch(i, j, tick)` is a no-op when edge (i, j) has no weight entry.
 Never creates a phantom tick entry for a non-existent edge.
 
----
 
 ## 11. ModalNetwork::compact(idx) must reindex all cross edges referencing idx
 
@@ -227,58 +220,6 @@ involving that modality on the next compact. No panic — silent data loss.
 - `sokm-multimodal/src/network.rs` — `compact()` `match (src == idx, dst == idx)` arm.
 - Covered by test: `compact_reindexes_cross_edges` in `network.rs`.
 
----
-
-## 13. maintain() only valid between ticks
-
-**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::maintain`, `KernelGraph::maintain_with_map`
-
-**Rule:** `maintain()` must never be called during a tick — it calls `compact()` internally,
-which is subject to Invariant #2. Calling `maintain()` during a tick corrupts the same
-in-flight structures that `compact()` would.
-
-**What breaks:** same as Invariant #2 — propagation scratch, STM, and activated lists hold
-live kernel indices that compact would silently invalidate.
-
-**Where enforced in code:**
-- `sokm-kernel/src/graph.rs` — `maintain()` doc comment.
-- By composition: `maintain()` calls `compact_with_map()`, so Invariant #2 applies transitively.
-
----
-
-## 14. Post-maintain() cross-edge indices are valid
-
-**Location:** `sokm-multimodal/src/network.rs` — `ModalNetwork::maintain()`
-
-**Rule:** After `ModalNetwork::maintain()` returns, all cross-edge kernel indices are valid
-for the post-maintain kernel layout. `ModalNetwork::maintain()` reindexes every `CrossEdgeStore`
-using the composed maps returned by each modality's `maintain()` call. Cross edges referencing
-merged or extinct kernel indices are dropped automatically.
-
-**What breaks:** Calling `recall`, `tick`, or inspecting cross edges after a per-modality
-`maintain()` without calling `ModalNetwork::maintain()` would use stale kernel indices —
-the same class of error as Invariants #9 and #11 for compact.
-
-**Where enforced in code:**
-- `sokm-multimodal/src/network.rs` — `maintain()` reindex pass, mirrors the compact reindex in Invariant #11.
-
----
-
-## 15. merge_similar only merges live kernels
-
-**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::merge_similar`
-
-**Rule:** `merge_similar` only considers kernels that are not marked extinct. Extinct kernels
-(score = 0.0 on all ticks) must be removed by a prior `compact()` call before `merge_similar`
-runs. `maintain()` guarantees this ordering: it calls compact before merge_similar.
-
-**What breaks:** Merging an extinct kernel into a live kernel would resurrect extinct state
-(centroid, sigma, edges) and corrupt the resulting merged kernel.
-
-**Where enforced in code:**
-- `sokm-kernel/src/graph.rs` — `maintain_with_map()` calls `compact_with_map()` before `merge_similar_with_map()`.
-
----
 
 ## 12. Birth-tick emotion lag: newly-grown kernel excluded from global emotion update
 
@@ -307,3 +248,51 @@ and would require `EmotionalKernelGraph` to know about the growth event before
 **Where documented:**
 - `sokm-kernel/src/graph.rs` — `KernelTickReport::scores` field doc comment (Invariant #7).
 - This invariant.
+
+
+## 13. maintain() only valid between ticks
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::maintain`, `KernelGraph::maintain_with_map`
+
+**Rule:** `maintain()` must never be called during a tick — it calls `compact()` internally,
+which is subject to Invariant #2. Calling `maintain()` during a tick corrupts the same
+in-flight structures that `compact()` would.
+
+**What breaks:** same as Invariant #2 — propagation scratch, STM, and activated lists hold
+live kernel indices that compact would silently invalidate.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `maintain()` doc comment.
+- By composition: `maintain()` calls `compact_with_map()`, so Invariant #2 applies transitively.
+
+
+## 14. Post-maintain() cross-edge indices are valid
+
+**Location:** `sokm-multimodal/src/network.rs` — `ModalNetwork::maintain()`
+
+**Rule:** After `ModalNetwork::maintain()` returns, all cross-edge kernel indices are valid
+for the post-maintain kernel layout. `ModalNetwork::maintain()` reindexes every `CrossEdgeStore`
+using the composed maps returned by each modality's `maintain()` call. Cross edges referencing
+merged or extinct kernel indices are dropped automatically.
+
+**What breaks:** Calling `recall`, `tick`, or inspecting cross edges after a per-modality
+`maintain()` without calling `ModalNetwork::maintain()` would use stale kernel indices —
+the same class of error as Invariants #9 and #11 for compact.
+
+**Where enforced in code:**
+- `sokm-multimodal/src/network.rs` — `maintain()` reindex pass, mirrors the compact reindex in Invariant #11.
+
+
+## 15. merge_similar only merges live kernels
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::merge_similar`
+
+**Rule:** `merge_similar` only considers kernels that are not marked extinct. Extinct kernels
+(score = 0.0 on all ticks) must be removed by a prior `compact()` call before `merge_similar`
+runs. `maintain()` guarantees this ordering: it calls compact before merge_similar.
+
+**What breaks:** Merging an extinct kernel into a live kernel would resurrect extinct state
+(centroid, sigma, edges) and corrupt the resulting merged kernel.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `maintain_with_map()` calls `compact_with_map()` before `merge_similar_with_map()`.
