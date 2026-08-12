@@ -114,25 +114,50 @@ impl ClassAlignment {
     /// Declare a directed equivalence: `src_class` in `src_modal` aligns with
     /// `dst_class` in `dst_modal`. Idempotent.
     pub fn declare(&mut self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) {
-        self.pairs.insert(ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class });
+        self.pairs.insert(ClassAlignmentKey {
+            src_modal,
+            src_class,
+            dst_modal,
+            dst_class,
+        });
     }
 
     /// Remove a previously declared equivalence. No-op if not present.
     pub fn remove(&mut self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) {
-        self.pairs.remove(&ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class });
+        self.pairs.remove(&ClassAlignmentKey {
+            src_modal,
+            src_class,
+            dst_modal,
+            dst_class,
+        });
     }
 
     /// Returns true if `src_class` in `src_modal` is declared equivalent to
     /// `dst_class` in `dst_modal`.
     #[must_use]
-    pub fn aligned(&self, src_modal: usize, src_class: u32, dst_modal: usize, dst_class: u32) -> bool {
-        self.pairs.contains(&ClassAlignmentKey { src_modal, src_class, dst_modal, dst_class })
+    pub fn aligned(
+        &self,
+        src_modal: usize,
+        src_class: u32,
+        dst_modal: usize,
+        dst_class: u32,
+    ) -> bool {
+        self.pairs.contains(&ClassAlignmentKey {
+            src_modal,
+            src_class,
+            dst_modal,
+            dst_class,
+        })
     }
 
     #[must_use]
-    pub fn len(&self) -> usize { self.pairs.len() }
+    pub fn len(&self) -> usize {
+        self.pairs.len()
+    }
     #[must_use]
-    pub fn is_empty(&self) -> bool { self.pairs.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.pairs.is_empty()
+    }
 
     /// Iterate all declared equivalences.
     pub fn iter(&self) -> impl Iterator<Item = &ClassAlignmentKey> {
@@ -179,7 +204,8 @@ impl NetworkOntology {
     /// sequentially alongside `ModalNetworkBuilder`.
     pub fn set_modality(&mut self, idx: usize, desc: ModalityDescriptor) {
         if idx >= self.modalities.len() {
-            self.modalities.resize_with(idx + 1, ModalityDescriptor::default);
+            self.modalities
+                .resize_with(idx + 1, ModalityDescriptor::default);
             self.classes.resize_with(idx + 1, ClassRegistry::default);
         }
         self.modalities[idx] = desc;
@@ -220,8 +246,10 @@ impl NetworkOntology {
     pub fn classes_for_mut(&mut self, modal_idx: usize) -> &mut ClassRegistry {
         // Extend if needed — same gap-fill contract as set_modality.
         if modal_idx >= self.classes.len() {
-            self.classes.resize_with(modal_idx + 1, ClassRegistry::default);
-            self.modalities.resize_with(modal_idx + 1, ModalityDescriptor::default);
+            self.classes
+                .resize_with(modal_idx + 1, ClassRegistry::default);
+            self.modalities
+                .resize_with(modal_idx + 1, ModalityDescriptor::default);
         }
         &mut self.classes[modal_idx]
     }
@@ -367,8 +395,18 @@ mod tests {
     #[test]
     fn ontology_describe_activation_named() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-        o.classes_for_mut(0).register(3, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
+        o.classes_for_mut(0).register(
+            3,
+            ClassEntry {
+                name: "bark".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         assert_eq!(o.describe_activation(0, Some(3)), "audio/bark");
     }
 
@@ -454,10 +492,30 @@ mod tests {
     #[test]
     fn per_modality_registry_independent() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
-        o.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
-        o.classes_for_mut(1).register(1, ClassEntry { name: "vehicle".into(), description: None, created_tick: 0 });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
+        o.add_modality(ModalityDescriptor {
+            name: "semantic".into(),
+            ..Default::default()
+        });
+        o.classes_for_mut(0).register(
+            1,
+            ClassEntry {
+                name: "bark".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
+        o.classes_for_mut(1).register(
+            1,
+            ClassEntry {
+                name: "vehicle".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         // Same class id, different names per modality — independent namespaces.
         assert_eq!(o.classes_for(0).get_or_name(1), "bark");
         assert_eq!(o.classes_for(1).get_or_name(1), "vehicle");
@@ -473,10 +531,30 @@ mod tests {
     #[test]
     fn describe_activation_routes_to_modality_registry() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
-        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
-        o.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
-        o.classes_for_mut(1).register(1, ClassEntry { name: "vehicle".into(), description: None, created_tick: 0 });
+        o.add_modality(ModalityDescriptor {
+            name: "audio".into(),
+            ..Default::default()
+        });
+        o.add_modality(ModalityDescriptor {
+            name: "semantic".into(),
+            ..Default::default()
+        });
+        o.classes_for_mut(0).register(
+            1,
+            ClassEntry {
+                name: "bark".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
+        o.classes_for_mut(1).register(
+            1,
+            ClassEntry {
+                name: "vehicle".into(),
+                description: None,
+                created_tick: 0,
+            },
+        );
         // Each modality resolves class 1 from its own registry.
         assert_eq!(o.describe_activation(0, Some(1)), "audio/bark");
         assert_eq!(o.describe_activation(1, Some(1)), "semantic/vehicle");
@@ -485,7 +563,13 @@ mod tests {
     #[test]
     fn set_modality_gap_fill_also_fills_classes() {
         let mut o = NetworkOntology::default();
-        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        o.set_modality(
+            2,
+            ModalityDescriptor {
+                name: "vision".into(),
+                ..Default::default()
+            },
+        );
         // Gap-filled slots 0 and 1 must have empty registries, not panic.
         assert_eq!(o.classes_for(0).get_or_name(1), "class_1");
         assert_eq!(o.classes_for(2).get_or_name(1), "class_1");

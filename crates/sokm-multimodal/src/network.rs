@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use sokm::{ClassAlignment, ModalInput, Modality, ModalityDescriptor, ModalityReport, NetworkOntology};
+use sokm::{
+    ClassAlignment, ModalInput, Modality, ModalityDescriptor, ModalityReport, NetworkOntology,
+};
 
 use crate::config::CrossSokmConfig;
 use crate::cross::{CrossEdgeStore, CrossStore, cross_propagate_soft, cross_strengthen_deltas};
@@ -516,7 +518,10 @@ mod tests {
         let result = net.connect(a, b); // duplicate
         assert!(result.is_err());
         let msg = format!("{}", result.err().unwrap());
-        assert!(msg.contains("already registered"), "error should mention 'already registered': {msg}");
+        assert!(
+            msg.contains("already registered"),
+            "error should mention 'already registered': {msg}"
+        );
     }
 
     #[test]
@@ -921,11 +926,7 @@ mod tests {
         };
 
         let make_mod = || -> ConfiguredModality<HashEdgeStore<usize>> {
-            ConfiguredModality::new(
-                HashEdgeStore::new(),
-                cfg.sokm.clone(),
-                cfg.kernel.clone(),
-            )
+            ConfiguredModality::new(HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone())
         };
 
         let mut net = ModalNetwork::new(cross_cfg);
@@ -937,19 +938,34 @@ mod tests {
         // Phase 1: co-train on [0.5] — grows kernels and cross-edges in both modalities.
         for t in 0u64..10 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[0.5f64], &[0.5f64]], &inputs);
         }
 
-        assert!(net.cross_edge_count(a, b) > 0, "expected cross-edges after phase 1");
+        assert!(
+            net.cross_edge_count(a, b) > 0,
+            "expected cross-edges after phase 1"
+        );
 
         // Phase 2: drive modality 0 to [9.0] — old kernels go extinct after p1_kernel=3 ticks.
         for t in 10u64..26 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[9.0f64], &[0.5f64]], &inputs);
         }
@@ -989,8 +1005,14 @@ mod tests {
 
         // Tick must not panic — would panic if cross-edges pointed past kernel bounds.
         let inputs = [
-            ModalInput { class: Some(1), event_time: 30 },
-            ModalInput { class: Some(1), event_time: 30 },
+            ModalInput {
+                class: Some(1),
+                event_time: 30,
+            },
+            ModalInput {
+                class: Some(1),
+                event_time: 30,
+            },
         ];
         net.tick(&[&[9.0f64], &[0.5f64]], &inputs);
     }
@@ -1004,8 +1026,14 @@ mod tests {
 
         for t in 0..10u64 {
             let inputs = [
-                ModalInput { class: Some(1), event_time: t },
-                ModalInput { class: Some(1), event_time: t },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(1),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[1.0f64], &[1.0f64]], &inputs);
         }
@@ -1016,22 +1044,30 @@ mod tests {
 
     #[test]
     fn network_maintain_reindexes_cross_edges() {
-        use sokm_kernel::{KernelConfig, MergeSimilarConfig};
         use crate::config::GestaltConfig;
+        use sokm_kernel::{KernelConfig, MergeSimilarConfig};
 
         let kernel_cfg = KernelConfig {
             theta_k: 2.0,
             sigma_0: 0.1,
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..KernelConfig::default()
         };
-        let cfg = GestaltConfig { kernel: kernel_cfg.clone(), ..GestaltConfig::default() };
+        let cfg = GestaltConfig {
+            kernel: kernel_cfg.clone(),
+            ..GestaltConfig::default()
+        };
 
-        let make_mod = || ConfiguredModality::<HashEdgeStore<usize>>::new(
-            HashEdgeStore::new(),
-            cfg.sokm.clone(),
-            cfg.kernel.clone(),
-        );
+        let make_mod = || {
+            ConfiguredModality::<HashEdgeStore<usize>>::new(
+                HashEdgeStore::new(),
+                cfg.sokm.clone(),
+                cfg.kernel.clone(),
+            )
+        };
 
         let mut net = ModalNetwork::new(make_cross_cfg());
         let a = net.add_modality(Box::new(make_mod()));
@@ -1041,15 +1077,27 @@ mod tests {
 
         for t in 0..10u64 {
             let inputs = [
-                ModalInput { class: Some(0), event_time: t },
-                ModalInput { class: Some(0), event_time: t },
+                ModalInput {
+                    class: Some(0),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(0),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[0.0f64], &[0.0f64]], &inputs);
         }
         for t in 10..20u64 {
             let inputs = [
-                ModalInput { class: Some(0), event_time: t },
-                ModalInput { class: Some(0), event_time: t },
+                ModalInput {
+                    class: Some(0),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(0),
+                    event_time: t,
+                },
             ];
             net.tick(&[&[0.05f64], &[0.05f64]], &inputs);
         }
@@ -1057,8 +1105,14 @@ mod tests {
         net.maintain(); // compact + merge + reindex cross edges — must not panic
 
         let inputs = [
-            ModalInput { class: Some(0), event_time: 30 },
-            ModalInput { class: Some(0), event_time: 30 },
+            ModalInput {
+                class: Some(0),
+                event_time: 30,
+            },
+            ModalInput {
+                class: Some(0),
+                event_time: 30,
+            },
         ];
         net.tick(&[&[0.0f64], &[0.0f64]], &inputs);
     }

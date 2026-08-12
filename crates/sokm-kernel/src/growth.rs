@@ -5,7 +5,10 @@ use crate::store::KernelStore;
 /// Maximum direct activation over all kernels for input x.
 /// Returns 0.0 when kernel set is empty. Extinct kernels contribute 0.
 pub fn max_activation(store: &impl KernelStore, x: &[f64], cfg: &KernelConfig) -> f64 {
-    compute_scores(store, x, cfg).iter().cloned().fold(0.0, f64::max)
+    compute_scores(store, x, cfg)
+        .iter()
+        .cloned()
+        .fold(0.0, f64::max)
 }
 
 /// Direct-activation-only growth check: max_i K_i(x) < theta_k. [Hoya Eq 3.8 gate]

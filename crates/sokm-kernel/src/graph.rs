@@ -6,7 +6,11 @@ use crate::stm::Stm;
 use crate::store::{DefaultKernelStore, KernelStore};
 
 fn euclidean_dist(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt()
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f64>()
+        .sqrt()
 }
 
 /// Report from one KernelGraph tick cycle.
@@ -478,7 +482,8 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             }
         }
 
-        let scores = self.scores_scratch[..self.kernels.len().min(self.scores_scratch.len())].to_vec();
+        let scores =
+            self.scores_scratch[..self.kernels.len().min(self.scores_scratch.len())].to_vec();
         KernelTickReport {
             grew,
             activated_kernel,
@@ -548,8 +553,20 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     }
 
     fn merge_kernels(&mut self, i: usize, j: usize, w_max: f64) {
-        let w_i: f64 = self.edges.neighbors(i).iter().map(|(_, w)| w).sum::<f64>().max(1.0);
-        let w_j: f64 = self.edges.neighbors(j).iter().map(|(_, w)| w).sum::<f64>().max(1.0);
+        let w_i: f64 = self
+            .edges
+            .neighbors(i)
+            .iter()
+            .map(|(_, w)| w)
+            .sum::<f64>()
+            .max(1.0);
+        let w_j: f64 = self
+            .edges
+            .neighbors(j)
+            .iter()
+            .map(|(_, w)| w)
+            .sum::<f64>()
+            .max(1.0);
         let total = w_i + w_j;
 
         let d = self.kernels.centroid(i).len();
@@ -559,12 +576,17 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         }
 
         let dist = euclidean_dist(self.kernels.centroid(i), self.kernels.centroid(j));
-        let new_sigma = self.kernels.sigma(i)
+        let new_sigma = self
+            .kernels
+            .sigma(i)
             .max(self.kernels.sigma(j))
             .max(dist / 2.0);
 
         let new_excitation = self.kernels.excitation(i) + self.kernels.excitation(j);
-        let new_last = self.kernels.last_activated(i).max(self.kernels.last_activated(j));
+        let new_last = self
+            .kernels
+            .last_activated(i)
+            .max(self.kernels.last_activated(j));
 
         self.kernels.set_centroid(i, &new_centroid);
         self.kernels.set_sigma(i, new_sigma);
@@ -574,7 +596,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // BORROW SAFETY: collect before mutating edges
         let j_neighbours: Vec<(usize, f64)> = self.edges.neighbors(j);
         for (k, w_jk) in j_neighbours {
-            if k == i || k == j { continue; }
+            if k == i || k == j {
+                continue;
+            }
             let w_ik = self.edges.get_weight(i, k);
             let w_new = (w_ik + w_jk).min(w_max);
             self.edges.set_weight(i, k, w_new);
@@ -582,7 +606,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         self.kernels.mark_extinct(j);
         #[cfg(feature = "simd")]
-        { self.cache_valid = false; }
+        {
+            self.cache_valid = false;
+        }
     }
 
     /// Merge pairs of live kernels whose centroids are within `threshold` Euclidean distance.
@@ -593,19 +619,32 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     /// returns an identity map `[Some(0), Some(1), ...]`.
     ///
     /// See [`Self::merge_similar`] for the public API that returns only the count.
-    pub fn merge_similar_with_map(&mut self, threshold: f64, w_max: f64) -> (usize, Vec<Option<usize>>)
+    pub fn merge_similar_with_map(
+        &mut self,
+        threshold: f64,
+        w_max: f64,
+    ) -> (usize, Vec<Option<usize>>)
     where
         S: Reindex,
     {
         let mut merge_count = 0;
         let mut i = 0;
         while i < self.kernels.len() {
-            if self.kernels.is_extinct(i) { i += 1; continue; }
+            if self.kernels.is_extinct(i) {
+                i += 1;
+                continue;
+            }
             let mut merged = false;
             let mut j = i + 1;
             while j < self.kernels.len() {
-                if self.kernels.is_extinct(j) { j += 1; continue; }
-                if self.kernels.class_opt(i) != self.kernels.class_opt(j) { j += 1; continue; }
+                if self.kernels.is_extinct(j) {
+                    j += 1;
+                    continue;
+                }
+                if self.kernels.class_opt(i) != self.kernels.class_opt(j) {
+                    j += 1;
+                    continue;
+                }
                 let dist = euclidean_dist(self.kernels.centroid(i), self.kernels.centroid(j));
                 if dist < threshold {
                     self.merge_kernels(i, j, w_max);
@@ -615,7 +654,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
                 }
                 j += 1;
             }
-            if !merged { i += 1; }
+            if !merged {
+                i += 1;
+            }
         }
         let map = if merge_count > 0 {
             self.compact_with_map()
@@ -677,7 +718,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     where
         S: Reindex,
     {
-        let Some(ref m) = cfg.merge_similar else { return Vec::new(); };
+        let Some(ref m) = cfg.merge_similar else {
+            return Vec::new();
+        };
         let m1 = self.compact_with_map();
         let (_count, m2) = self.merge_similar_with_map(m.threshold, m.w_max);
         m1.iter()
@@ -712,7 +755,12 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     ///
     /// Wrapper: calls `compute_scores` then `sokm::propagate_soft`. Adds no logic.
     /// For retrieval callers: returns graded spread even below theta_k.
-    pub fn propagate_soft(&self, x: &[f64], kernel_cfg: &KernelConfig, sokm_cfg: &SokmConfig) -> Vec<(usize, f64)> {
+    pub fn propagate_soft(
+        &self,
+        x: &[f64],
+        kernel_cfg: &KernelConfig,
+        sokm_cfg: &SokmConfig,
+    ) -> Vec<(usize, f64)> {
         // enumerate() index == kernel store index — compute_scores() preserves store order
         let kernel_activations: Vec<(usize, f64)> = compute_scores(&self.kernels, x, kernel_cfg)
             .into_iter()
@@ -1907,16 +1955,32 @@ mod tests {
             sigma_0: 0.001,
             ..kernel_cfg()
         };
-        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg_grow);
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::new(), &cfg_grow);
         // Seed: grow one kernel at [0.0]
-        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply));
+        g.tick(
+            &[0.0],
+            Some(0),
+            &tp(1, &sokm_cfg(), &cfg_grow, DecayMode::Apply),
+        );
         assert_eq!(g.kernel_count(), 1);
         // Stable tick 1: kernel 0 scores 1.0 >= theta_k=0.1 → no growth; scratch covers 1 kernel
-        g.tick(&[0.0], Some(0), &tp(2, &sokm_cfg(), &cfg_stable, DecayMode::Apply));
+        g.tick(
+            &[0.0],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg_stable, DecayMode::Apply),
+        );
         let cap_after_stable1 = g.scores_scratch.capacity();
-        assert!(cap_after_stable1 > 0, "scratch must be non-empty after stable tick 1");
+        assert!(
+            cap_after_stable1 > 0,
+            "scratch must be non-empty after stable tick 1"
+        );
         // Stable tick 2: same kernel count — capacity must not grow
-        g.tick(&[0.0], Some(0), &tp(3, &sokm_cfg(), &cfg_stable, DecayMode::Apply));
+        g.tick(
+            &[0.0],
+            Some(0),
+            &tp(3, &sokm_cfg(), &cfg_stable, DecayMode::Apply),
+        );
         assert_eq!(
             g.scores_scratch.capacity(),
             cap_after_stable1,
@@ -2027,7 +2091,11 @@ mod tests {
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         assert_eq!(g.kernel_count(), 2);
         let merges = g.merge_similar(0.5, 10.0);
         assert_eq!(merges, 1);
@@ -2077,9 +2145,17 @@ mod tests {
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         // Grow 3 kernels
-        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));   // kernel 0
-        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));  // kernel 1 (close to 0)
-        g.tick(&[100.0], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply)); // kernel 2 (far)
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply)); // kernel 0
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        ); // kernel 1 (close to 0)
+        g.tick(
+            &[100.0],
+            Some(0),
+            &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply),
+        ); // kernel 2 (far)
         // Set edges: 0→2 = 0.3, 1→2 = 0.4
         g.set_edge(0, 2, 0.3);
         g.set_edge(1, 2, 0.4);
@@ -2090,7 +2166,10 @@ mod tests {
         // New kernel 0 (merged) should have edge to new kernel 1 (was 2) with combined weight
         // 0.3 + 0.4 = 0.7, which is below w_max=10.0
         let new_weight = g.edges().get_weight(0, 1);
-        assert!((new_weight - 0.7).abs() < 1e-10, "merged edge weight: {new_weight}");
+        assert!(
+            (new_weight - 0.7).abs() < 1e-10,
+            "merged edge weight: {new_weight}"
+        );
     }
 
     #[test]
@@ -2098,25 +2177,39 @@ mod tests {
         // Both kernels isolated (no edges) → w=1.0 fallback each
         // centroid 0 at [0.0], centroid 1 at [1.0]
         // expected merged centroid: (1.0*0.0 + 1.0*1.0) / 2.0 = [0.5]
-        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.01,
+            ..kernel_cfg()
+        };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.tick(&[1.0], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.merge_similar(2.0, 10.0);
-        assert!((g.kernels().centroid(0)[0] - 0.5).abs() < 1e-10,
-            "centroid: {}", g.kernels().centroid(0)[0]);
+        assert!(
+            (g.kernels().centroid(0)[0] - 0.5).abs() < 1e-10,
+            "centroid: {}",
+            g.kernels().centroid(0)[0]
+        );
     }
 
     #[test]
     fn merge_sigma_covers_gap() {
         // dist=0.4, sigma_i=sigma_j=0.01 → max(0.01, 0.01, 0.2) = 0.2
-        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.01,
+            ..kernel_cfg()
+        };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.tick(&[0.4], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
         g.merge_similar(1.0, 10.0);
-        assert!((g.kernels().sigma(0) - 0.2).abs() < 1e-10,
-            "sigma: {}", g.kernels().sigma(0));
+        assert!(
+            (g.kernels().sigma(0) - 0.2).abs() < 1e-10,
+            "sigma: {}",
+            g.kernels().sigma(0)
+        );
     }
 
     #[test]
@@ -2125,11 +2218,19 @@ mod tests {
         // Pass 1: 0 and 1 merge → new centroid ~[0.05]
         // Restart: dist([0.05], [0.18]) = 0.13 < 0.15 → second merge fires
         // Total: 2 merges, 1 kernel remaining
-        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.01, ..kernel_cfg() };
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.01,
+            ..kernel_cfg()
+        };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.1],  Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.18], Some(0), &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.1], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.18],
+            Some(0),
+            &tp(3, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         let merges = g.merge_similar(0.15, 10.0);
         assert_eq!(merges, 2);
         assert_eq!(g.kernel_count(), 1);
@@ -2137,10 +2238,19 @@ mod tests {
 
     #[test]
     fn maintain_noop_when_merge_similar_none() {
-        let cfg = KernelConfig { theta_k: 2.0, sigma_0: 0.1, merge_similar: None, ..kernel_cfg() };
+        let cfg = KernelConfig {
+            theta_k: 2.0,
+            sigma_0: 0.1,
+            merge_similar: None,
+            ..kernel_cfg()
+        };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         assert_eq!(g.kernel_count(), 2);
         g.maintain(&cfg);
         assert_eq!(g.kernel_count(), 2);
@@ -2151,12 +2261,19 @@ mod tests {
         let cfg = KernelConfig {
             theta_k: 2.0,
             sigma_0: 0.1,
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         assert_eq!(g.kernel_count(), 2);
         g.maintain(&cfg);
         assert_eq!(g.kernel_count(), 1);
@@ -2173,22 +2290,40 @@ mod tests {
             theta_k: 2.0,
             sigma_0: 0.1,
             p1_kernel: Some(1),
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0],   Some(0), &tp(1,   &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.05],  Some(0), &tp(2,   &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[100.0], Some(0), &tp(100, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
+        g.tick(
+            &[100.0],
+            Some(0),
+            &tp(100, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         // kernels at [0.0] and [0.05] are now extinct (inactive for > p1_kernel=1 ticks)
         // Do NOT call compact() — maintain() must handle it.
         g.maintain(&cfg);
-        assert_eq!(g.kernel_count(), 1, "only [100.0] kernel survives after compact+merge");
+        assert_eq!(
+            g.kernel_count(),
+            1,
+            "only [100.0] kernel survives after compact+merge"
+        );
     }
 
     #[test]
     fn maintain_with_map_noop_returns_empty() {
-        let cfg = KernelConfig { merge_similar: None, ..kernel_cfg() };
+        let cfg = KernelConfig {
+            merge_similar: None,
+            ..kernel_cfg()
+        };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
         g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
         let map = g.maintain_with_map(&cfg);
@@ -2208,17 +2343,24 @@ mod tests {
         let cfg = KernelConfig {
             theta_k: 2.0,
             sigma_0: 0.1,
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..kernel_cfg()
         };
         let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
-        g.tick(&[0.0],  Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
-        g.tick(&[0.05], Some(0), &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
+        g.tick(
+            &[0.05],
+            Some(0),
+            &tp(2, &sokm_cfg(), &cfg, DecayMode::Apply),
+        );
         let map = g.maintain_with_map(&cfg);
         assert_eq!(g.kernel_count(), 1);
         assert_eq!(map.len(), 2, "map covers both original indices");
         assert_eq!(map[0], Some(0), "original 0 survives as 0");
-        assert_eq!(map[1], None,    "original 1 was merged away");
+        assert_eq!(map[1], None, "original 1 was merged away");
     }
 
     #[test]
@@ -2239,7 +2381,10 @@ mod tests {
             Some(0),
             &tp(2, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
         );
-        assert!(!g.scores_scratch.is_empty(), "scratch must be non-empty before serialise");
+        assert!(
+            !g.scores_scratch.is_empty(),
+            "scratch must be non-empty before serialise"
+        );
 
         let json = serde_json::to_string(&g).unwrap();
         assert!(
@@ -2272,19 +2417,39 @@ mod tests {
             KernelGraph::new(HashEdgeStore::new(), &kernel_cfg);
 
         // Tick 1a: grow kernel 0 at [0.0].
-        g.tick(&[0.0], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
+        g.tick(
+            &[0.0],
+            Some(0),
+            &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+        );
         // Tick 1b: input [0.15], gaussian([0.15],[0.0],1.0)=exp(-0.0225)≈0.978 < theta_k=0.99
         //   → no kernel excited → kernel 1 grows at [0.15].
         //   direct_activated=[(0,0.978),(1,1.0)], same-class → strengthen fires,
         //   edge (0,1) created with last_active=1.
-        g.tick(&[0.15], Some(0), &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply));
-        assert_eq!(g.edge_count(), 1, "setup: edge (0,1) must exist after co-activation at tick 1");
+        g.tick(
+            &[0.15],
+            Some(0),
+            &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+        );
+        assert_eq!(
+            g.edge_count(),
+            1,
+            "setup: edge (0,1) must exist after co-activation at tick 1"
+        );
 
         // Tick 7: input [1000.0], DecayMode::Skip.
         //   Kernels at [0.0] and [0.15] score exp(-1e6) = 0.0 → not in direct_activated.
         //   Edge (0,1) is not touched; inactivity = 7-1 = 6 > p1=5 → pruned by prune().
         //   Decay is skipped but prune still runs — this is the invariant under test.
-        g.tick(&[1000.0], Some(0), &tp(7, &sokm_cfg, &kernel_cfg, DecayMode::Skip));
-        assert_eq!(g.edge_count(), 0, "edge must be pruned by inactivity despite DecayMode::Skip");
+        g.tick(
+            &[1000.0],
+            Some(0),
+            &tp(7, &sokm_cfg, &kernel_cfg, DecayMode::Skip),
+        );
+        assert_eq!(
+            g.edge_count(),
+            0,
+            "edge must be pruned by inactivity despite DecayMode::Skip"
+        );
     }
 }

@@ -249,7 +249,10 @@ where
     /// Returns `(empty, empty)` when `cfg.kernel.merge_similar` is `None`.
     ///
     /// The flat index space is [0..n1) ++ [n1..n1+n2), identical to `compact_with_map`.
-    pub fn maintain_with_map(&mut self, cfg: &GestaltConfig) -> (Vec<Option<usize>>, Vec<Option<usize>>)
+    pub fn maintain_with_map(
+        &mut self,
+        cfg: &GestaltConfig,
+    ) -> (Vec<Option<usize>>, Vec<Option<usize>>)
     where
         S1: Reindex,
         S2: Reindex,
@@ -935,7 +938,10 @@ mod tests {
         g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 100, &cfg, DecayMode::Apply);
 
         let (removed1, removed2) = g.compact();
-        assert!(removed1 > 0, "modal1 must compact at least one extinct kernel");
+        assert!(
+            removed1 > 0,
+            "modal1 must compact at least one extinct kernel"
+        );
         assert_eq!(removed2, 0, "modal2 must have no extinct kernels");
 
         // No cross-edge index points past the new modal1 kernel_count boundary.

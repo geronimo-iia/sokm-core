@@ -168,18 +168,14 @@ impl CrossStore for CrossEdgeStore {
         self.forward
             .get(&i)
             .into_iter()
-            .flat_map(move |js| {
-                js.iter().map(move |&j| (j, self.edges[&(i, j)].0))
-            })
+            .flat_map(move |js| js.iter().map(move |&j| (j, self.edges[&(i, j)].0)))
     }
 
     fn sources(&self, j: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         self.reverse
             .get(&j)
             .into_iter()
-            .flat_map(move |srcs| {
-                srcs.iter().map(move |&i| (i, self.edges[&(i, j)].0))
-            })
+            .flat_map(move |srcs| srcs.iter().map(move |&i| (i, self.edges[&(i, j)].0)))
     }
 
     fn touch(&mut self, i: usize, j: usize, tick: u64) {
@@ -877,7 +873,10 @@ mod tests {
 
         let json = serde_json::to_string(&s).expect("serialize");
         // forward must NOT appear in the JSON (it is a derived index)
-        assert!(!json.contains("forward"), "forward must not be serialized: {json}");
+        assert!(
+            !json.contains("forward"),
+            "forward must not be serialized: {json}"
+        );
 
         let s2: CrossEdgeStore = serde_json::from_str(&json).expect("deserialize");
         let mut t0: Vec<(usize, f64)> = CrossStore::targets(&s2, 0).into_iter().collect();
@@ -962,7 +961,10 @@ mod tests {
         // src_modal=0 class=1, dst_modal=1 class=2 — different ids, declared equivalent.
         let mut alignment = ClassAlignment::default();
         alignment.declare(0, 1, 1, 2);
-        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let cfg = CrossSokmConfig {
+            require_class_match: true,
+            ..cfg()
+        };
         let modal1 = vec![(0usize, Some(1u32))];
         let modal2 = vec![(0usize, Some(2u32))];
         let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
@@ -972,7 +974,10 @@ mod tests {
     #[test]
     fn cross_strengthen_deltas_alignment_no_fire_without_declaration() {
         let alignment = ClassAlignment::default(); // empty
-        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let cfg = CrossSokmConfig {
+            require_class_match: true,
+            ..cfg()
+        };
         let modal1 = vec![(0usize, Some(1u32))];
         let modal2 = vec![(0usize, Some(2u32))];
         let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
@@ -983,17 +988,27 @@ mod tests {
     fn cross_strengthen_deltas_alignment_not_consulted_when_require_class_match_false() {
         // alignment is Some but require_class_match=false — alignment irrelevant.
         let alignment = ClassAlignment::default();
-        let cfg = CrossSokmConfig { require_class_match: false, ..cfg() };
+        let cfg = CrossSokmConfig {
+            require_class_match: false,
+            ..cfg()
+        };
         let modal1 = vec![(0usize, Some(1u32))];
         let modal2 = vec![(0usize, Some(2u32))];
         let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
-        assert_eq!(deltas.len(), 1, "require_class_match=false fires regardless of alignment");
+        assert_eq!(
+            deltas.len(),
+            1,
+            "require_class_match=false fires regardless of alignment"
+        );
     }
 
     #[test]
     fn cross_strengthen_deltas_alignment_none_behaves_as_before() {
         // alignment=None — existing behaviour unchanged.
-        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let cfg = CrossSokmConfig {
+            require_class_match: true,
+            ..cfg()
+        };
         let modal1 = vec![(0usize, Some(1u32))];
         let modal2 = vec![(0usize, Some(1u32))]; // same id — fires
         let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, None);
@@ -1004,10 +1019,17 @@ mod tests {
     fn cross_strengthen_deltas_raw_equality_is_fast_path() {
         // Same class id — fires even without alignment declaration.
         let alignment = ClassAlignment::default();
-        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let cfg = CrossSokmConfig {
+            require_class_match: true,
+            ..cfg()
+        };
         let modal1 = vec![(0usize, Some(5u32))];
         let modal2 = vec![(0usize, Some(5u32))];
         let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
-        assert_eq!(deltas.len(), 1, "raw equality fires without alignment lookup");
+        assert_eq!(
+            deltas.len(),
+            1,
+            "raw equality fires without alignment lookup"
+        );
     }
 }

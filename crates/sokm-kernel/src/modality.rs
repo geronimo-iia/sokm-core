@@ -98,7 +98,10 @@ mod tests {
 
     #[test]
     fn maintain_noop_returns_empty_map_when_not_configured() {
-        let cfg = KernelConfig { merge_similar: None, ..KernelConfig::default() };
+        let cfg = KernelConfig {
+            merge_similar: None,
+            ..KernelConfig::default()
+        };
         let mut m = make(cfg);
         let map = m.maintain();
         assert!(map.is_empty());
@@ -109,12 +112,27 @@ mod tests {
         let cfg = KernelConfig {
             theta_k: 2.0,
             sigma_0: 0.1,
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..KernelConfig::default()
         };
         let mut m = make(cfg);
-        m.tick(&[0.0], &ModalInput { class: Some(0), event_time: 1 });
-        m.tick(&[0.05], &ModalInput { class: Some(0), event_time: 2 });
+        m.tick(
+            &[0.0],
+            &ModalInput {
+                class: Some(0),
+                event_time: 1,
+            },
+        );
+        m.tick(
+            &[0.05],
+            &ModalInput {
+                class: Some(0),
+                event_time: 2,
+            },
+        );
         assert_eq!(m.kernel_count(), 2);
         let map = m.maintain();
         assert_eq!(m.kernel_count(), 1);

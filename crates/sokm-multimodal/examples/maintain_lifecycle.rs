@@ -96,9 +96,7 @@ fn main() {
     let edges_after = net.cross_edge_count(audio, semantic);
 
     println!("\n=== After maintain() ===");
-    println!(
-        "  cross edges (audio→semantic): before={edges_before}  after={edges_after}"
-    );
+    println!("  cross edges (audio→semantic): before={edges_before}  after={edges_after}");
     println!(
         "  recall audio→semantic: {} result(s)",
         recall_results.len()

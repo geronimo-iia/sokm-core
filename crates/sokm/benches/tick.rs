@@ -111,7 +111,14 @@ fn bench_strengthen_parametric(c: &mut Criterion) {
                 .collect();
             b.iter_batched(
                 || setup_store(n, 5),
-                |mut s| strengthen(black_box(&mut s), black_box(&active), black_box(1), black_box(&cfg)),
+                |mut s| {
+                    strengthen(
+                        black_box(&mut s),
+                        black_box(&active),
+                        black_box(1),
+                        black_box(&cfg),
+                    )
+                },
                 criterion::BatchSize::SmallInput,
             )
         });

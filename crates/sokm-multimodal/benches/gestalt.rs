@@ -407,15 +407,10 @@ fn bench_cross_propagate_soft(c: &mut Criterion) {
         let store = make_cross_store(n_edges);
         // Simulate n/10 active modal1 kernels each with score 0.5
         let active_n = (n / 10).max(1);
-        let modal1_scores: Vec<(usize, f64)> =
-            (0..active_n).map(|i| (i, 0.5)).collect();
+        let modal1_scores: Vec<(usize, f64)> = (0..active_n).map(|i| (i, 0.5)).collect();
         group.bench_function(format!("{n}kernels_{n_edges}edges"), |b| {
             b.iter(|| {
-                cross_propagate_soft(
-                    black_box(&store),
-                    black_box(&modal1_scores),
-                    black_box(0.5),
-                )
+                cross_propagate_soft(black_box(&store), black_box(&modal1_scores), black_box(0.5))
             })
         });
     }
@@ -427,22 +422,30 @@ fn make_modal_network(n: usize, d: usize) -> (ModalNetwork, Vec<Vec<f64>>) {
     let cross_cfg = cfg.cross.clone();
     let mut net = ModalNetwork::new(cross_cfg);
 
-    let m0: ConfiguredGestaltModality<HashEdgeStore<usize>, HashEdgeStore<usize>, DefaultKernelStore, DefaultKernelStore> =
-        ConfiguredGestaltModality::new(
-            HashEdgeStore::new(),
-            HashEdgeStore::new(),
-            d,
-            d,
-            cfg.clone(),
-        );
-    let m1: ConfiguredGestaltModality<HashEdgeStore<usize>, HashEdgeStore<usize>, DefaultKernelStore, DefaultKernelStore> =
-        ConfiguredGestaltModality::new(
-            HashEdgeStore::new(),
-            HashEdgeStore::new(),
-            d,
-            d,
-            cfg.clone(),
-        );
+    let m0: ConfiguredGestaltModality<
+        HashEdgeStore<usize>,
+        HashEdgeStore<usize>,
+        DefaultKernelStore,
+        DefaultKernelStore,
+    > = ConfiguredGestaltModality::new(
+        HashEdgeStore::new(),
+        HashEdgeStore::new(),
+        d,
+        d,
+        cfg.clone(),
+    );
+    let m1: ConfiguredGestaltModality<
+        HashEdgeStore<usize>,
+        HashEdgeStore<usize>,
+        DefaultKernelStore,
+        DefaultKernelStore,
+    > = ConfiguredGestaltModality::new(
+        HashEdgeStore::new(),
+        HashEdgeStore::new(),
+        d,
+        d,
+        cfg.clone(),
+    );
     net.add_modality(Box::new(m0));
     net.add_modality(Box::new(m1));
     net.connect(0, 1).unwrap();
@@ -453,8 +456,14 @@ fn make_modal_network(n: usize, d: usize) -> (ModalNetwork, Vec<Vec<f64>>) {
         let x0: Vec<f64> = (0..2 * d).map(|j| (i * d + j) as f64 * 10.0).collect();
         let x1: Vec<f64> = (0..2 * d).map(|j| (i * d + j) as f64 * 20.0).collect();
         let inputs_t = [
-            ModalInput { class: Some((i % 4) as u32), event_time: i as u64 },
-            ModalInput { class: Some((i % 4) as u32), event_time: i as u64 },
+            ModalInput {
+                class: Some((i % 4) as u32),
+                event_time: i as u64,
+            },
+            ModalInput {
+                class: Some((i % 4) as u32),
+                event_time: i as u64,
+            },
         ];
         net.tick(&[x0.as_slice(), x1.as_slice()], &inputs_t);
     }
@@ -474,8 +483,14 @@ fn bench_modal_network_tick(c: &mut Criterion) {
                     || make_modal_network(n, d),
                     |(mut net, xs)| {
                         let inputs = [
-                            ModalInput { class: Some(0), event_time: (n as u64) + 1 },
-                            ModalInput { class: Some(0), event_time: (n as u64) + 1 },
+                            ModalInput {
+                                class: Some(0),
+                                event_time: (n as u64) + 1,
+                            },
+                            ModalInput {
+                                class: Some(0),
+                                event_time: (n as u64) + 1,
+                            },
                         ];
                         // xs[i] is Vec<f64>; must use .as_slice() — &xs[i] is &Vec<f64>,
                         // which does not coerce to &[f64] inside a slice literal.

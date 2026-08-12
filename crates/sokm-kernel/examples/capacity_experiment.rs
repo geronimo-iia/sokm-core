@@ -19,17 +19,21 @@ const SIGMA_STEPS: &[f64] = &[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
 const THETA_STEPS: &[f64] = &[0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50];
 
 fn lcg(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
     (*state >> 11) as f64 / (1u64 << 53) as f64
 }
 
 fn random_unit_vec(state: &mut u64) -> Vec<f64> {
-    let mut v: Vec<f64> = (0..D).map(|_| {
-        // Box-Muller for Gaussian, then normalise → uniform on sphere
-        let u1 = lcg(state).max(1e-300);
-        let u2 = lcg(state);
-        (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
-    }).collect();
+    let mut v: Vec<f64> = (0..D)
+        .map(|_| {
+            // Box-Muller for Gaussian, then normalise → uniform on sphere
+            let u1 = lcg(state).max(1e-300);
+            let u2 = lcg(state);
+            (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+        })
+        .collect();
     let norm: f64 = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-300);
     v.iter_mut().for_each(|x| *x /= norm);
     v
@@ -39,7 +43,7 @@ fn train_and_measure(patterns: &[Vec<f64>], sigma: f64, theta_k: f64) -> f64 {
     let kernel_cfg = KernelConfig {
         sigma_0: sigma,
         theta_k,
-        lambda: 0.0,      // no STM blending — pure kernel recall
+        lambda: 0.0, // no STM blending — pure kernel recall
         p1_kernel: None,
         ..KernelConfig::default()
     };
@@ -82,19 +86,22 @@ fn train_and_measure(patterns: &[Vec<f64>], sigma: f64, theta_k: f64) -> f64 {
     if n == 0 {
         return 1.0;
     }
-    let correct: usize = patterns.iter().map(|x| {
-        let scores = compute_scores(graph.kernels(), x, &kernel_cfg);
-        let best = scores
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .map(|(i, _)| i);
-        // R@1: best kernel score must be >= theta_k (the pattern is "covered")
-        match best {
-            Some(i) if scores[i] >= theta_k => 1,
-            _ => 0,
-        }
-    }).sum();
+    let correct: usize = patterns
+        .iter()
+        .map(|x| {
+            let scores = compute_scores(graph.kernels(), x, &kernel_cfg);
+            let best = scores
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map(|(i, _)| i);
+            // R@1: best kernel score must be >= theta_k (the pattern is "covered")
+            match best {
+                Some(i) if scores[i] >= theta_k => 1,
+                _ => 0,
+            }
+        })
+        .sum();
 
     correct as f64 / n as f64
 }

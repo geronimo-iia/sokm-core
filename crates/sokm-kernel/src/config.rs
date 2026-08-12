@@ -266,14 +266,20 @@ mod tests {
 
     #[test]
     fn merge_similar_none_is_valid() {
-        let cfg = KernelConfig { merge_similar: None, ..KernelConfig::default() };
+        let cfg = KernelConfig {
+            merge_similar: None,
+            ..KernelConfig::default()
+        };
         assert!(cfg.validate().is_ok());
     }
 
     #[test]
     fn merge_similar_zero_threshold_is_invalid() {
         let cfg = KernelConfig {
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.0, w_max: 1.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.0,
+                w_max: 1.0,
+            }),
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_err());
@@ -282,7 +288,10 @@ mod tests {
     #[test]
     fn merge_similar_zero_w_max_is_invalid() {
         let cfg = KernelConfig {
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 0.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 0.0,
+            }),
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_err());
@@ -291,7 +300,10 @@ mod tests {
     #[test]
     fn merge_similar_valid_config() {
         let cfg = KernelConfig {
-            merge_similar: Some(MergeSimilarConfig { threshold: 0.5, w_max: 10.0 }),
+            merge_similar: Some(MergeSimilarConfig {
+                threshold: 0.5,
+                w_max: 10.0,
+            }),
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_ok());

@@ -106,7 +106,10 @@ where
     /// Panics if `i >= kernel_count()`.
     pub fn emotion_vars(&self, i: usize) -> [f64; 2] {
         let n = self.graph.kernel_count();
-        assert!(i < n, "emotion_vars: index {i} out of bounds (kernel_count={n})");
+        assert!(
+            i < n,
+            "emotion_vars: index {i} out of bounds (kernel_count={n})"
+        );
         self.emotions.get(i)
     }
     pub fn is_attentive(&self) -> bool {
@@ -120,7 +123,8 @@ where
         &self.cfg
     }
     pub fn propagate_soft(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        self.graph.propagate_soft(x, &self.cfg.kernel, &self.cfg.sokm)
+        self.graph
+            .propagate_soft(x, &self.cfg.kernel, &self.cfg.sokm)
     }
     /// Propagate using an explicit `SokmConfig`, ignoring the stored one.
     pub fn propagate_soft_with_cfg(&self, x: &[f64], cfg: &SokmConfig) -> Vec<(usize, f64)> {
@@ -736,7 +740,7 @@ mod tests {
         let mut g = TestGraph::new(HashEdgeStore::new(), cfg_grow);
 
         // Grow 3 kernels at widely spaced positions (sigma_0=0.001 → no cross-activation).
-        g.tick(&[0.0],  Some(0), [0.0, 0.0], 1, DecayMode::Apply);
+        g.tick(&[0.0], Some(0), [0.0, 0.0], 1, DecayMode::Apply);
         g.tick(&[10.0], Some(0), [0.0, 0.0], 2, DecayMode::Apply);
         g.tick(&[20.0], Some(0), [0.0, 0.0], 3, DecayMode::Apply);
         assert_eq!(g.kernel_count(), 3);

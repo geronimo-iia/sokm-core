@@ -186,7 +186,10 @@ mod tests {
         let mut m = make(); // default config — merge_similar: None
         m.tick(
             &[1.0, 0.0, 0.0, 1.0],
-            &ModalInput { class: Some(1), event_time: 0 },
+            &ModalInput {
+                class: Some(1),
+                event_time: 0,
+            },
         );
         let map = m.maintain();
         assert!(map.is_empty());
