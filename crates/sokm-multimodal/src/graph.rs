@@ -888,4 +888,71 @@ mod tests {
             assert!(w[0].1 >= w[1].1, "results must be sorted descending");
         }
     }
+
+    #[test]
+    fn gestalt_compact_cross_edge_reindex_after_extinction() {
+        // Two modal1 kernels: k0=[1,0] survives, k1=[0,1] goes extinct.
+        // One modal2 kernel: m2k0=[0,1].
+        // Cross edges: k0→m2k0 (survives after compact), k1→m2k0 (dropped).
+        let mut k1 = DefaultKernelStore::default();
+        k1.push(&[1.0, 0.0], 1.0, Some(1));
+        k1.push(&[0.0, 1.0], 1.0, Some(1));
+        let mut k2 = DefaultKernelStore::default();
+        k2.push(&[0.0, 1.0], 1.0, Some(1));
+
+        let mut g: DefaultGestaltGraph = GestaltKernelGraph::with_stores(
+            HashEdgeStore::new(),
+            k1,
+            HashEdgeStore::new(),
+            k2,
+            2,
+            2,
+            &GestaltConfig::default(),
+        );
+
+        g.set_cross_edge_for_test(0, 0, 0.8);
+        g.set_cross_edge_for_test(1, 0, 0.5);
+        assert_eq!(g.cross_edge_count(), 2);
+
+        let cfg = GestaltConfig {
+            kernel: KernelConfig {
+                p1_kernel: Some(1),
+                theta_k: 0.99,
+                ..KernelConfig::default()
+            },
+            cross: CrossSokmConfig {
+                min_weight: 0.0,
+                xi: 0.0,
+                p1: None,
+                require_class_match: false,
+                ..CrossSokmConfig::default()
+            },
+            ..GestaltConfig::default()
+        };
+
+        // modal1=[1,0]: k0 wins (Gaussian score=1.0, matches centroid exactly), k1 goes extinct
+        // (last_activated=0, elapsed=100 > p1_kernel=1). modal2=[0,1]: m2k0 wins, no extinction.
+        g.tick(&[1.0, 0.0, 0.0, 1.0], Some(1), 100, &cfg, DecayMode::Apply);
+
+        let (removed1, removed2) = g.compact();
+        assert!(removed1 > 0, "modal1 must compact at least one extinct kernel");
+        assert_eq!(removed2, 0, "modal2 must have no extinct kernels");
+
+        // No cross-edge index points past the new modal1 kernel_count boundary.
+        let n1 = g.kernel_count_modal1();
+        let cross = g.cross_edges();
+        for i in n1..(n1 + 10) {
+            assert!(
+                cross.targets(i).is_empty(),
+                "phantom cross edge from out-of-bounds modal1 index {i}"
+            );
+        }
+
+        // Functional: recall through surviving k0→m2k0 edge must return results.
+        let result = g.recall_from(&[1.0, 0.0], 0, &cfg);
+        assert!(
+            !result.is_empty(),
+            "surviving cross edge must allow recall from modal1 after compact"
+        );
+    }
 }
