@@ -173,7 +173,7 @@ where
             activated2.push((k, self.modal2.kernels().class_opt(k)));
         }
 
-        let deltas = cross_strengthen_deltas(&activated1, &activated2, &cfg.cross);
+        let deltas = cross_strengthen_deltas(&activated1, &activated2, &cfg.cross, 0, 1, None);
         let cross_strengthened = deltas.len();
 
         self.cross.strengthen(&deltas, &cfg.cross, current_tick);

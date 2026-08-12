@@ -45,4 +45,7 @@ pub use modality::ConfiguredGestaltModality;
 pub use network::{ModalNetwork, ModalNetworkBuilder, NetworkBuildError, NetworkTickReport};
 // Re-export NetworkOntology and related types so callers using ModalNetworkBuilder::build_with_ontology
 // can name the return type without adding an explicit sokm dep.
-pub use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
+pub use sokm::{
+    ClassAlignment, ClassAlignmentKey, ClassEntry, ClassRegistry, ModalityDescriptor,
+    NetworkOntology,
+};

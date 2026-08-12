@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sokm::{ModalInput, Modality, ModalityDescriptor, ModalityReport, NetworkOntology};
+use sokm::{ClassAlignment, ModalInput, Modality, ModalityDescriptor, ModalityReport, NetworkOntology};
 
 use crate::config::CrossSokmConfig;
 use crate::cross::{CrossEdgeStore, CrossStore, cross_propagate_soft, cross_strengthen_deltas};
@@ -47,6 +47,11 @@ pub struct ModalNetwork {
     /// After a `ModalNetworkBuilder` rebuild, this resets to 0; the first tick
     /// after rebuild always passes.
     last_event_time: Vec<u64>,
+    /// Optional cross-modal class alignment table.
+    /// When `Some`, `cross_strengthen_deltas` consults it for declared equivalences
+    /// when `require_class_match` is enabled.
+    /// `None` = disabled (default) — raw class id equality only.
+    alignment: Option<ClassAlignment>,
 }
 
 impl ModalNetwork {
@@ -56,6 +61,7 @@ impl ModalNetwork {
             cross: HashMap::new(),
             cross_cfg,
             last_event_time: Vec::new(),
+            alignment: None,
         }
     }
 
@@ -104,6 +110,17 @@ impl ModalNetwork {
     /// Returns true if a directed cross edge from `src` to `dst` is registered.
     pub fn has_connection(&self, src: usize, dst: usize) -> bool {
         self.cross.contains_key(&(src, dst))
+    }
+
+    /// Set the cross-modal class alignment table.
+    /// Pass `None` to disable alignment lookup (raw equality only).
+    pub fn set_alignment(&mut self, alignment: Option<ClassAlignment>) {
+        self.alignment = alignment;
+    }
+
+    /// Borrow the current alignment table, if any.
+    pub fn alignment(&self) -> Option<&ClassAlignment> {
+        self.alignment.as_ref()
     }
 
     /// Iterate over all registered directed edges as `(src, dst)` pairs.
@@ -176,6 +193,9 @@ impl ModalNetwork {
                 &reports[src].activated,
                 &reports[dst].activated,
                 &self.cross_cfg,
+                src,
+                dst,
+                self.alignment.as_ref(),
             );
             total_strengthened += deltas.len();
 

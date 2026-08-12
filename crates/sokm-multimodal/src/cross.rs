@@ -1,4 +1,5 @@
 use crate::config::CrossSokmConfig;
+use sokm::ClassAlignment;
 
 pub trait CrossStore {
     /// Weight of directed edge modal1\[i\] → modal2\[j\]. 0.0 if absent.
@@ -330,19 +331,32 @@ pub fn cross_propagate_soft_reverse(
 /// Compute cross-modal Hebbian strengthening deltas.
 ///
 /// Filter logic:
-/// - require_class_match=true:  matches!((c1,c2), (Some(a),Some(b)) if a==b)
-/// - require_class_match=false: matches!((c1,c2), (Some(_),Some(_)))
-/// - None kernels never participate regardless of flag
+/// - `require_class_match=false`: fires for any two labelled kernels (Some(_), Some(_))
+/// - `require_class_match=true`: fires when `a == b` (raw equality, fast path)
+///   OR when `alignment.aligned(src, a, dst, b)` (declared cross-modal equivalence)
+/// - `None` kernels never participate regardless of flag
+/// - `alignment=None` with `require_class_match=true`: raw equality only (existing behaviour)
 pub fn cross_strengthen_deltas(
     modal1_activated: &[(usize, Option<u32>)],
     modal2_activated: &[(usize, Option<u32>)],
     cfg: &CrossSokmConfig,
+    src: usize,
+    dst: usize,
+    alignment: Option<&ClassAlignment>,
 ) -> Vec<(usize, usize, f64)> {
     let mut deltas = Vec::new();
     for &(i, class1) in modal1_activated {
         for &(j, class2) in modal2_activated {
             let fires = if cfg.require_class_match {
-                matches!((class1, class2), (Some(a), Some(b)) if a == b)
+                match (class1, class2) {
+                    (Some(a), Some(b)) => {
+                        a == b
+                            || alignment
+                                .map(|al| al.aligned(src, a, dst, b))
+                                .unwrap_or(false)
+                    }
+                    _ => false,
+                }
             } else {
                 matches!((class1, class2), (Some(_), Some(_)))
             };
@@ -693,14 +707,14 @@ mod tests {
     #[test]
     fn cross_strengthen_deltas_empty_modal1_fired() {
         let c = cfg();
-        let deltas = cross_strengthen_deltas(&[], &[(0, Some(1))], &c);
+        let deltas = cross_strengthen_deltas(&[], &[(0, Some(1))], &c, 0, 1, None);
         assert!(deltas.is_empty());
     }
 
     #[test]
     fn cross_strengthen_deltas_empty_activations() {
         let c = cfg();
-        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[], &c);
+        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[], &c, 0, 1, None);
         assert!(deltas.is_empty());
     }
 
@@ -708,7 +722,7 @@ mod tests {
     fn cross_strengthen_deltas_no_class_match_allows_any() {
         let mut c = cfg();
         c.require_class_match = false;
-        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(99))], &c);
+        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(99))], &c, 0, 1, None);
         assert_eq!(deltas.len(), 1);
     }
 
@@ -750,7 +764,7 @@ mod tests {
     fn cross_strengthen_deltas_fires_on_class_match() {
         let mut c = cfg();
         c.require_class_match = true;
-        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(1))], &c);
+        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(1))], &c, 0, 1, None);
         assert_eq!(deltas.len(), 1);
     }
 
@@ -758,7 +772,7 @@ mod tests {
     fn cross_strengthen_deltas_blocked_on_class_mismatch() {
         let mut c = cfg();
         c.require_class_match = true;
-        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(2))], &c);
+        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(2))], &c, 0, 1, None);
         assert_eq!(deltas.len(), 0);
     }
 
@@ -766,7 +780,7 @@ mod tests {
     fn cross_strengthen_deltas_blocked_on_unlabelled() {
         let mut c = cfg();
         c.require_class_match = false;
-        let deltas = cross_strengthen_deltas(&[(0, None)], &[(0, Some(1))], &c);
+        let deltas = cross_strengthen_deltas(&[(0, None)], &[(0, Some(1))], &c, 0, 1, None);
         assert_eq!(deltas.len(), 0);
     }
 
@@ -774,9 +788,9 @@ mod tests {
     fn cross_strengthen_deltas_fires_without_class_match_when_disabled() {
         let mut c = cfg();
         c.require_class_match = false;
-        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(2))], &c);
+        let deltas = cross_strengthen_deltas(&[(0, Some(1))], &[(0, Some(2))], &c, 0, 1, None);
         assert_eq!(deltas.len(), 1);
-        let deltas2 = cross_strengthen_deltas(&[(0, None)], &[(0, Some(2))], &c);
+        let deltas2 = cross_strengthen_deltas(&[(0, None)], &[(0, Some(2))], &c, 0, 1, None);
         assert_eq!(deltas2.len(), 0);
     }
 
@@ -941,5 +955,59 @@ mod tests {
         let srcs: Vec<_> = CrossStore::sources(&s, 0).collect();
         assert_eq!(srcs.len(), 1);
         assert_eq!(srcs[0].0, 0);
+    }
+
+    #[test]
+    fn cross_strengthen_deltas_alignment_fires_on_declared_equivalence() {
+        // src_modal=0 class=1, dst_modal=1 class=2 — different ids, declared equivalent.
+        let mut alignment = ClassAlignment::default();
+        alignment.declare(0, 1, 1, 2);
+        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let modal1 = vec![(0usize, Some(1u32))];
+        let modal2 = vec![(0usize, Some(2u32))];
+        let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
+        assert_eq!(deltas.len(), 1, "aligned pair must fire");
+    }
+
+    #[test]
+    fn cross_strengthen_deltas_alignment_no_fire_without_declaration() {
+        let alignment = ClassAlignment::default(); // empty
+        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let modal1 = vec![(0usize, Some(1u32))];
+        let modal2 = vec![(0usize, Some(2u32))];
+        let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
+        assert!(deltas.is_empty(), "undeclared pair must not fire");
+    }
+
+    #[test]
+    fn cross_strengthen_deltas_alignment_not_consulted_when_require_class_match_false() {
+        // alignment is Some but require_class_match=false — alignment irrelevant.
+        let alignment = ClassAlignment::default();
+        let cfg = CrossSokmConfig { require_class_match: false, ..cfg() };
+        let modal1 = vec![(0usize, Some(1u32))];
+        let modal2 = vec![(0usize, Some(2u32))];
+        let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
+        assert_eq!(deltas.len(), 1, "require_class_match=false fires regardless of alignment");
+    }
+
+    #[test]
+    fn cross_strengthen_deltas_alignment_none_behaves_as_before() {
+        // alignment=None — existing behaviour unchanged.
+        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let modal1 = vec![(0usize, Some(1u32))];
+        let modal2 = vec![(0usize, Some(1u32))]; // same id — fires
+        let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, None);
+        assert_eq!(deltas.len(), 1);
+    }
+
+    #[test]
+    fn cross_strengthen_deltas_raw_equality_is_fast_path() {
+        // Same class id — fires even without alignment declaration.
+        let alignment = ClassAlignment::default();
+        let cfg = CrossSokmConfig { require_class_match: true, ..cfg() };
+        let modal1 = vec![(0usize, Some(5u32))];
+        let modal2 = vec![(0usize, Some(5u32))];
+        let deltas = cross_strengthen_deltas(&modal1, &modal2, &cfg, 0, 1, Some(&alignment));
+        assert_eq!(deltas.len(), 1, "raw equality fires without alignment lookup");
     }
 }
