@@ -296,3 +296,59 @@ runs. `maintain()` guarantees this ordering: it calls compact before merge_simil
 
 **Where enforced in code:**
 - `sokm-kernel/src/graph.rs` — `maintain_with_map()` calls `compact_with_map()` before `merge_similar_with_map()`.
+
+
+## 16. birth_tick is set once at growth and never mutated
+
+**Location:** `sokm-kernel/src/unit.rs` — `KernelUnit::birth_tick`
+
+**Rule:** `birth_tick` is set to `current_tick` when a kernel is grown and is never changed
+thereafter — not during `compact`, `merge_similar`, or any other operation. The age of a
+kernel at any point is `current_tick − birth_tick`.
+
+**Why it exists:** `compact_with_importance` computes `hints[i] / age_i` to decide whether
+a kernel has earned its memory slot. If `birth_tick` could be reset or overwritten, the age
+calculation would be wrong and the importance ratio would be misleading.
+
+**What breaks:** Mutating `birth_tick` after growth invalidates all subsequent
+importance-weighted extinction decisions for that kernel. Age would undercount, making
+recently-reset kernels appear younger and thus harder to extinct.
+
+**Where enforced in code:**
+- `sokm-kernel/src/growth.rs` — `birth_tick` set at kernel creation, field doc comment.
+- `sokm-kernel/src/graph.rs` — `compact_with_map` preserves `birth_tick` via index remap; no reset.
+
+
+## 17. compact_with_importance must be called between ticks
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::compact_with_importance`
+
+**Rule:** `compact_with_importance` internally calls `compact_with_map()` after marking
+importance-deficient kernels extinct. It is subject to the same between-ticks constraint
+as Invariant #2. Never call it during a tick or from a tick callback.
+
+**What breaks:** Same as Invariant #2 — in-flight `prop_scratch`, `stm`, and `activated`
+lists hold live kernel indices that compaction would silently invalidate.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `compact_with_importance` doc comment; delegates to `compact_with_map`.
+
+
+## 18. coactivation_counts deserializes to empty HashMap when missing
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::coactivation_counts`
+
+**Rule:** `coactivation_counts` must be decorated with `#[serde(default)]` so that
+graphs serialized before this field was introduced deserialize successfully — the field
+defaults to an empty `HashMap` rather than failing with a missing-field error.
+
+**Why it exists:** `coactivation_counts` was added after `KernelGraph` was already
+serializable. Without `#[serde(default)]`, loading an older snapshot would panic or
+return a deserialization error.
+
+**What breaks:** Removing `#[serde(default)]` breaks backward-compatibility for any
+persisted `KernelGraph` snapshot that predates the `coactivation_counts` field.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `#[serde(default)]` on `coactivation_counts` field.
+- Locked by test: `coactivation_counts_serde_roundtrip` (R9).

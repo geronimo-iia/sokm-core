@@ -44,8 +44,7 @@ pub struct ModalInput {
 }
 ```
 
-`ModalityReport` is what the modality returns. It is `#[non_exhaustive]` — construct via
-`ModalityReport::new(...)` outside the `sokm` crate:
+`ModalityReport` is what the modality returns. Construct via `ModalityReport::new(...)`:
 
 ```rust
 // fields (read freely; construct via ModalityReport::new outside sokm crate)
@@ -88,10 +87,14 @@ emotional valence of each tick — useful for Hoya's HA-GRNN training phases whe
 `e_target` changes between phases.
 
 ```rust
-use sokm_emotion::EmotionalConfiguredModality;
+use sokm_emotion::{EmotionalConfiguredModality, EmotionalKernelGraph, EmotionalGraphConfig};
+use sokm::HashEdgeStore;
 
-let mut m = EmotionalConfiguredModality::new(edges, cfg);
-m.set_e_target([0.5, 0.0]); // positive valence for this phase
+let graph = EmotionalKernelGraph::new(HashEdgeStore::default(), EmotionalGraphConfig::default());
+let mut m = EmotionalConfiguredModality::new(graph, [0.5, 0.0]); // initial e_target: positive valence
+
+// Change valence per phase — e_target is a public field
+m.e_target = [0.0, -1.0]; // shift to relief phase
 ```
 
 `impl Modality for EmotionalKernelGraph` also exists (direct, no adapter) — uses

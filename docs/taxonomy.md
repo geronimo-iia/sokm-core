@@ -57,11 +57,11 @@ assert_eq!(registry.get_or_name(99), "class_99"); // fallback for unregistered i
 // Reverse: name → id (needed by LLM agents)
 assert_eq!(registry.class_for_name("bark"), Some(1));
 
-// Allocate a fresh id for a new concept
-let next = registry.next_available(); // max_id + 1, or 0 if empty
+// Allocate a fresh id for a new concept — returns None if max_id == u32::MAX
+let next = registry.next_available(); // Some(max_id + 1), or Some(0) if empty, or None at saturation
 ```
 
-`next_available()` wraps on `u32::MAX` — guard if your registry is large.
+`next_available()` returns `None` when `max_id == u32::MAX` — guard if your registry is large.
 
 ### `ModalityDescriptor`
 

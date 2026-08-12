@@ -67,6 +67,14 @@ w *= exp(-ξ)
 
 Exponential decay, not linear. `ξ = xi` in `SokmConfig`.
 
+`tick()` accepts a `DecayMode` argument that controls whether this step (and strengthen + prune) runs:
+
+| `DecayMode` | Behaviour |
+|-------------|-----------|
+| `Apply` | Normal: decay → strengthen → prune |
+| `Skip` | Skip decay and prune; strengthen still runs. Use for bulk import where temporal decay is meaningless |
+| `Freeze` | Exit immediately — no decay, no strengthen, no prune. Use for inference-time read-only ticks |
+
 ## 4. Strengthen [Eqs 4.6–4.7]
 
 Co-activated same-class kernel pairs strengthen their link:
@@ -331,6 +339,46 @@ Trait surface:
 | `ModalNetwork` | `maintain()` | maintain all modalities + reindex cross edges |
 
 Config: `KernelConfig::merge_similar: Option<MergeSimilarConfig>`. `None` = maintain skips merge.
+
+## 14. Importance-Weighted Extinction [EXTENSION]
+
+Standard kernel extinction (`p1_kernel`) is purely age-based: any kernel inactive for more
+than `p1_kernel` ticks is marked extinct. This discards kernels uniformly by time, with no
+regard for how much associative structure they have accumulated.
+
+`compact_with_importance(hints, current_tick, importance_threshold)` adds a caller-supplied
+importance signal:
+
+```
+age_i = current_tick − birth_tick_i
+if hints[i] / age_i < importance_threshold  →  mark kernel i extinct
+compact()  →  remove all extinct kernels
+```
+
+`hints[i]` is a caller-computed importance score for kernel `i` (e.g. edge weight sum,
+activation frequency, salience score). The ratio `hints[i] / age_i` is the importance
+per tick of life. Kernels that have not justified their existence through accumulated
+importance are extincted.
+
+**`birth_tick`:** every `KernelUnit` records the tick at which it was grown. It is set
+once at growth time and never changed. Age is always `current_tick − birth_tick`.
+
+**`KernelConfig::importance_threshold: Option<f64>`** — when `Some(t)`, age-only extinction
+in `tick()` is disabled and `compact_with_importance` uses `t` as the threshold. `None`
+(default) disables importance-weighted extinction and restores backward-compatible behaviour.
+
+**Signature:**
+```rust
+KernelGraph::compact_with_importance(
+    hints: &[f64],
+    current_tick: u64,
+    importance_threshold: f64,
+) -> Vec<Option<usize>>
+```
+
+Returns the index remapping map (same contract as `compact_with_map`).
+
+This is an [EXTENSION] — Hoya does not specify an importance signal for extinction.
 
 ## Reference
 

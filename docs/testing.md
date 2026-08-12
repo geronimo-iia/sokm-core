@@ -3,7 +3,7 @@
 ## Running tests
 
 ```bash
-cargo test --workspace                              # full suite (147 tests post-Wave-3, 2 ignored)
+cargo test --workspace                              # full suite (527 tests, 2 ignored)
 cargo test -p sokm                                  # link layer only
 cargo test -p sokm-kernel                           # kernel layer only
 cargo test -p sokm-emotion                          # emotion layer only
@@ -13,7 +13,7 @@ cargo test --workspace --features sokm-kernel/simd  # with SIMD scoring path
 
 ## Suite layout
 
-11 test suites across 4 crates:
+13 test suites across 4 crates:
 
 | Crate | Suites | What is covered |
 |-------|--------|----------------|

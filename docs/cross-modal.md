@@ -82,7 +82,7 @@ memory footprint must be bounded in long-running systems.
 ## Recall
 
 **Single-hop recall** (`recall(src, x, dst)` on `ModalNetwork`,
-`recall_from_modal1`/`recall_from_modal2` on `GestaltKernelGraph`):
+`recall_from(x, src, cfg)` on `GestaltKernelGraph` — `src=0` cues modal1→modal2, `src=1` reverses):
 
 ```
 dst_score[j] = Σ_i  γ · w(i,j) · src_score[i]
@@ -224,15 +224,18 @@ class match for the purpose of Hebbian strengthen, even if the raw integers diff
 ### Declaring equivalences
 
 ```rust
-use sokm::{ClassAlignment, ClassAlignmentKey};
+use sokm::ClassAlignment;
 
 let mut alignment = ClassAlignment::default();
 
 // audio:1 (dog) is equivalent to semantic:7 (dog) — directed: audio → semantic
-alignment.insert(ClassAlignmentKey { src_modal: 0, src_class: 1, dst_modal: 1, dst_class: 7 });
+alignment.declare(0, 1, 1, 7);
 
 // For symmetric binding, declare both directions
-alignment.insert(ClassAlignmentKey { src_modal: 1, src_class: 7, dst_modal: 0, dst_class: 1 });
+alignment.declare(1, 7, 0, 1);
+
+// Remove a previously declared equivalence if concepts diverge
+// alignment.remove(0, 1, 1, 7);
 
 net.set_alignment(Some(alignment));
 ```
