@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-08-13
+
 Introduces the **`Modality` trait** and **`ModalNetwork`** — a unified N-modality topology with two-phase tick, cross-edge propagation, and `recall`/`recall_path`. Adds **kernel lifecycle management** (`maintain`: compact + greedy merge-similar) and **class alignment** for cross-modal equivalence constraints. Performance: no-alloc scoring via `scores_scratch`, zero-alloc `CrossEdgeStore` iterators.
 
 ### Added
