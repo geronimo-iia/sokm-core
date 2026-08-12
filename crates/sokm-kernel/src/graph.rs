@@ -225,12 +225,13 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     }
 
     #[cfg(feature = "simd")]
-    fn compute_scores_simd(&mut self, x: &[f64], kernel_cfg: &KernelConfig) -> Vec<f64> {
+    fn fill_scores_simd(&mut self, x: &[f64], kernel_cfg: &KernelConfig) {
         use crate::activation::batch_gaussian_simd;
         use crate::config::ActivationFn;
-        // Compact is pure arithmetic — LLVM auto-vectorises scalar path; no SIMD batch needed.
+        // Compact is pure arithmetic — scalar path; no SIMD batch needed.
         if kernel_cfg.activation_fn != ActivationFn::Gaussian {
-            return compute_scores(&self.kernels, x, kernel_cfg);
+            compute_scores_into(&self.kernels, x, kernel_cfg, &mut self.scores_scratch);
+            return;
         }
         let d = x.len();
         if !self.cache_valid {
@@ -238,16 +239,19 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         }
         let n = self.kernels.len();
         if n == 0 {
-            return Vec::new();
+            self.scores_scratch.clear();
+            return;
         }
-        let mut scores = batch_gaussian_simd(&self.centroids_cache, &self.sigmas_cache, x);
-        // Apply extinct mask — SIMD loop scores all kernels; zero extinct post-pass.
-        for (i, score) in scores.iter_mut().enumerate().take(n) {
+        // batch_gaussian_simd allocates internally — write its output into scratch.
+        let tmp = batch_gaussian_simd(&self.centroids_cache, &self.sigmas_cache, x);
+        self.scores_scratch.resize(n, 0.0);
+        self.scores_scratch[..n].copy_from_slice(&tmp[..n]);
+        // Apply extinct mask in-place.
+        for i in 0..n {
             if self.kernels.is_extinct(i) {
-                *score = 0.0;
+                self.scores_scratch[i] = 0.0;
             }
         }
-        scores
     }
 
     /// One full SOKM cycle. Faithful to Hoya's construction algorithm [Step 2.1].
@@ -276,11 +280,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         // Step 1: direct activations — extinct kernels score 0.0 [Hoya Rule 3]
         #[cfg(feature = "simd")]
-        let scores = self.compute_scores_simd(x, kernel_cfg);
-        #[cfg(feature = "simd")]
-        {
-            self.scores_scratch = scores;
-        }
+        self.fill_scores_simd(x, kernel_cfg);
         #[cfg(not(feature = "simd"))]
         {
             compute_scores_into(&self.kernels, x, kernel_cfg, &mut self.scores_scratch);
@@ -518,6 +518,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             self.prop_touched.clear();
             self.prop_scratch.resize(self.kernels.len(), 0.0);
             self.prop_dirty.resize(self.kernels.len(), false);
+            self.scores_scratch.resize(self.kernels.len(), 0.0);
         }
         map
     }
@@ -1787,5 +1788,78 @@ mod tests {
             "backward tick must not accelerate future extinction"
         );
         assert!(!g.kernels().is_extinct(0));
+    }
+
+    #[test]
+    fn compact_resizes_scores_scratch() {
+        // Grow 5 kernels, mark 2 extinct, compact, assert scores_scratch.len() == 3.
+        let cfg = KernelConfig {
+            theta_k: 2.0, // force growth every tick
+            sigma_0: 0.001,
+            ..kernel_cfg()
+        };
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        for i in 0..5usize {
+            g.tick(
+                &[i as f64 * 100.0],
+                Some(0),
+                &tp(i as u64 + 1, &sokm_cfg(), &cfg, DecayMode::Apply),
+            );
+        }
+        assert_eq!(g.kernel_count(), 5);
+        // Warm scores_scratch to 5 elements by running a tick with normal theta_k
+        let cfg_normal = KernelConfig {
+            theta_k: 0.1,
+            sigma_0: 0.001,
+            ..kernel_cfg()
+        };
+        g.tick(
+            &[0.0],
+            Some(0),
+            &tp(6, &sokm_cfg(), &cfg_normal, DecayMode::Apply),
+        );
+        // Mark 2 kernels extinct
+        g.kernels.mark_extinct(1);
+        g.kernels.mark_extinct(3);
+        g.compact();
+        assert_eq!(
+            g.scores_scratch.len(),
+            g.kernel_count(),
+            "scores_scratch must be resized to kernel_count after compact"
+        );
+    }
+
+    #[test]
+    fn scores_scratch_absent_from_serialised_json() {
+        let kernel_cfg = KernelConfig::default();
+        let sokm_cfg = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> =
+            KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
+
+        g.tick(
+            &[0.0, 0.0],
+            Some(0),
+            &tp(1, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+        );
+        // Warm scores_scratch so it's non-empty
+        g.tick(
+            &[0.0, 0.0],
+            Some(0),
+            &tp(2, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+        );
+        assert!(!g.scores_scratch.is_empty(), "scratch must be non-empty before serialise");
+
+        let json = serde_json::to_string(&g).unwrap();
+        assert!(
+            !json.contains("scores_scratch"),
+            "scores_scratch must not appear in serialised JSON"
+        );
+
+        // After deserialise, scores_scratch is empty (serde(skip) → Default)
+        let back: KernelGraph<HashEdgeStore<usize>> = serde_json::from_str(&json).unwrap();
+        assert!(
+            back.scores_scratch.is_empty(),
+            "scores_scratch must be empty after deserialise (serde skip)"
+        );
     }
 }
