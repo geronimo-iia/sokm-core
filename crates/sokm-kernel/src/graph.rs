@@ -357,9 +357,9 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         let grew = !any_excited;
         if grew {
             grow(&mut self.kernels, x, kernel_cfg, class);
-            // scores_scratch was computed before growth; new kernel (len-1) is not in it — handled below
-            // Newly grown kernel is born active at current_tick.
-            self.kernels.touch(self.kernels.len() - 1, current_tick);
+            let new_idx = self.kernels.len() - 1;
+            self.kernels.touch(new_idx, current_tick);
+            self.kernels.set_birth_tick(new_idx, current_tick);
             #[cfg(feature = "simd")]
             {
                 self.cache_valid = false;
