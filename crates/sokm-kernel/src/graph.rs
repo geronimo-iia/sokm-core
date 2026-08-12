@@ -470,14 +470,18 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         self.prop_touched.clear();
 
         // Kernel extinction [Rule 3]
+        // When importance_threshold is set, extinction moves to compact_with_importance()
+        // so age-only check is skipped here.
         let mut newly_extinct = 0usize;
         if let Some(p1) = kernel_cfg.p1_kernel {
-            for i in 0..self.kernels.len() {
-                if !self.kernels.is_extinct(i)
-                    && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
-                {
-                    self.kernels.mark_extinct(i);
-                    newly_extinct += 1;
+            if kernel_cfg.importance_threshold.is_none() {
+                for i in 0..self.kernels.len() {
+                    if !self.kernels.is_extinct(i)
+                        && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
+                    {
+                        self.kernels.mark_extinct(i);
+                        newly_extinct += 1;
+                    }
                 }
             }
         }
@@ -550,6 +554,50 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
             self.scores_scratch.resize(self.kernels.len(), 0.0);
         }
         map
+    }
+
+    /// Compact with importance-weighted extinction.
+    ///
+    /// When `importance_threshold` is `Some(t)`, marks all live kernels with
+    /// `importance(i) / age(i) < t` as extinct before running `compact_with_map()`.
+    ///
+    /// `importance(i) = excitation(i) * (1.0 + intra_edge_sum(i) + hints[i])`
+    /// `age(i) = current_tick - birth_tick(i) + 1`
+    ///
+    /// When `importance_threshold` is `None`, delegates to `compact_with_map()` directly.
+    ///
+    /// # INVARIANT: must only be called between ticks, same contract as compact_with_map().
+    pub fn compact_with_importance(
+        &mut self,
+        hints: &[f64],
+        current_tick: u64,
+        importance_threshold: Option<f64>,
+    ) -> Vec<Option<usize>>
+    where
+        S: Reindex,
+    {
+        if let Some(threshold) = importance_threshold {
+            for i in 0..self.kernels.len() {
+                if self.kernels.is_extinct(i) {
+                    continue;
+                }
+                let excitation = self.kernels.excitation(i) as f64;
+                let intra_sum: f64 = self
+                    .edges
+                    .neighbors(i)
+                    .iter()
+                    .map(|(_, w)| w)
+                    .sum();
+                let hint = hints.get(i).copied().unwrap_or(0.0);
+                let importance = excitation * (1.0 + intra_sum + hint);
+                let birth = self.kernels.birth_tick(i);
+                let age = current_tick.saturating_sub(birth) + 1;
+                if importance / (age as f64) < threshold {
+                    self.kernels.mark_extinct(i);
+                }
+            }
+        }
+        self.compact_with_map()
     }
 
     fn merge_kernels(&mut self, i: usize, j: usize, w_max: f64) {
@@ -2559,10 +2607,10 @@ mod tests {
 
         // compact_with_importance at tick 10: importance/age = 1/10 = 0.1 < 0.5
         let hints = vec![0.0f64; g.kernel_count()];
-        g.compact_with_importance(&hints, 10, cfg.importance_threshold);
-        assert!(
-            g.kernels().is_extinct(k),
-            "low-importance kernel must be marked extinct by compact_with_importance"
+        let map = g.compact_with_importance(&hints, 10, cfg.importance_threshold);
+        assert_eq!(
+            map[k], None,
+            "low-importance kernel must be removed by compact_with_importance"
         );
     }
 
