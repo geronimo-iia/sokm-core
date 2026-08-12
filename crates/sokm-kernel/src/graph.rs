@@ -473,7 +473,10 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // When importance_threshold is set, extinction moves to compact_with_importance()
         // so age-only check is skipped here.
         let mut newly_extinct = 0usize;
-        if let Some(p1) = kernel_cfg.p1_kernel.filter(|_| kernel_cfg.importance_threshold.is_none()) {
+        if let Some(p1) = kernel_cfg
+            .p1_kernel
+            .filter(|_| kernel_cfg.importance_threshold.is_none())
+        {
             for i in 0..self.kernels.len() {
                 if !self.kernels.is_extinct(i)
                     && current_tick.saturating_sub(self.kernels.last_activated(i)) > p1
@@ -580,12 +583,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
                     continue;
                 }
                 let excitation = self.kernels.excitation(i) as f64;
-                let intra_sum: f64 = self
-                    .edges
-                    .neighbors(i)
-                    .iter()
-                    .map(|(_, w)| w)
-                    .sum();
+                let intra_sum: f64 = self.edges.neighbors(i).iter().map(|(_, w)| w).sum();
                 let hint = hints.get(i).copied().unwrap_or(0.0);
                 let importance = excitation * (1.0 + intra_sum + hint);
                 let birth = self.kernels.birth_tick(i);
@@ -2507,8 +2505,7 @@ mod tests {
             importance_threshold: None,
             ..kernel_cfg()
         };
-        let mut g: KernelGraph<HashEdgeStore<usize>> =
-            KernelGraph::new(HashEdgeStore::new(), &cfg);
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
 
         // Tick 1: kernel 0 grows, last_activated=1
         g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
@@ -2519,7 +2516,10 @@ mod tests {
             Some(0),
             &tp(7, &sokm_cfg(), &cfg, DecayMode::Apply),
         );
-        assert_eq!(report.newly_extinct, 1, "age-only check must still fire with importance_threshold=None");
+        assert_eq!(
+            report.newly_extinct, 1,
+            "age-only check must still fire with importance_threshold=None"
+        );
         assert!(g.kernels().is_extinct(0));
 
         // compact_with_importance with threshold=None behaves exactly like compact()
@@ -2539,8 +2539,7 @@ mod tests {
             importance_threshold: Some(0.5),
             ..kernel_cfg()
         };
-        let mut g: KernelGraph<HashEdgeStore<usize>> =
-            KernelGraph::new(HashEdgeStore::new(), &cfg);
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
 
         // Tick 1: kernel 0 grows, birth_tick=1
         let r = g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
@@ -2555,7 +2554,11 @@ mod tests {
         // Advance to tick 30 without activating kernel 0 (distant input).
         // With importance_threshold set, age-only check must NOT fire in tick().
         for t in 21..=30u64 {
-            g.tick(&[9999.0], Some(0), &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply));
+            g.tick(
+                &[9999.0],
+                Some(0),
+                &tp(t, &sokm_cfg(), &cfg, DecayMode::Apply),
+            );
         }
         assert!(
             !g.kernels().is_extinct(0),
@@ -2581,8 +2584,7 @@ mod tests {
             importance_threshold: Some(0.5),
             ..kernel_cfg()
         };
-        let mut g: KernelGraph<HashEdgeStore<usize>> =
-            KernelGraph::new(HashEdgeStore::new(), &cfg);
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
 
         // Tick 1: kernel 0 grows, excitation=1, birth_tick=1
         let r = g.tick(&[1.0], Some(0), &tp(1, &sokm_cfg(), &cfg, DecayMode::Apply));
@@ -2598,7 +2600,11 @@ mod tests {
                 theta_k: 0.001, // any input excites existing kernel — no growth
                 ..cfg.clone()
             };
-            g.tick(&[9999.0], Some(0), &tp(t, &sokm_cfg(), &far_cfg, DecayMode::Apply));
+            g.tick(
+                &[9999.0],
+                Some(0),
+                &tp(t, &sokm_cfg(), &far_cfg, DecayMode::Apply),
+            );
         }
         // kernel k must still be live (large p1)
         assert!(!g.kernels().is_extinct(k));
@@ -2643,7 +2649,10 @@ mod tests {
         let hints = vec![0.0f64; n];
         let map_b = gb.compact_with_importance(&hints, 6, None);
 
-        assert_eq!(map_a, map_b, "zero-hints compact_with_importance must match compact_with_map");
+        assert_eq!(
+            map_a, map_b,
+            "zero-hints compact_with_importance must match compact_with_map"
+        );
         assert_eq!(ga.kernel_count(), gb.kernel_count());
     }
 }

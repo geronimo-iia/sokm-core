@@ -21,9 +21,18 @@ const PAIRS_PER_CLASS: usize = N_PAIRS / N_CLASSES as usize; // 100
 
 struct Rng(u64);
 impl Rng {
-    fn new(seed: u64) -> Self { Self(seed | 1) }
-    fn next(&mut self) -> u64 { self.0^=self.0<<13; self.0^=self.0>>7; self.0^=self.0<<17; self.0 }
-    fn f64(&mut self) -> f64 { (self.next()>>11) as f64 * (1.0/(1u64<<53) as f64) }
+    fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn f64(&mut self) -> f64 {
+        (self.next() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    }
     fn normal(&mut self) -> f64 {
         let u1 = self.f64().max(1e-10);
         let u2 = self.f64();
@@ -93,12 +102,17 @@ fn build_net() -> (ModalNetwork, usize, usize) {
             theta_k: 0.15,
             ..KernelConfig::default()
         },
-        cross: CrossSokmConfig { require_class_match: true, ..CrossSokmConfig::default() },
+        cross: CrossSokmConfig {
+            require_class_match: true,
+            ..CrossSokmConfig::default()
+        },
         ..GestaltConfig::default()
     };
     let make = || {
         ConfiguredModality::<HashEdgeStore<usize>>::new(
-            HashEdgeStore::new(), cfg.sokm.clone(), cfg.kernel.clone()
+            HashEdgeStore::new(),
+            cfg.sokm.clone(),
+            cfg.kernel.clone(),
         )
     };
     let mut net = ModalNetwork::new(cfg.cross);
@@ -126,8 +140,14 @@ fn train(
     for _epoch in 0..N_EPOCHS {
         for (x1, x2, cls) in samples {
             let inputs = [
-                ModalInput { class: Some(*cls), event_time: t },
-                ModalInput { class: Some(*cls), event_time: t },
+                ModalInput {
+                    class: Some(*cls),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(*cls),
+                    event_time: t,
+                },
             ];
             let report = net.tick(&[x1.as_slice(), x2.as_slice()], &inputs);
             for (mi, mr) in report.modalities.iter().enumerate() {
@@ -192,11 +212,11 @@ fn evaluate(
         (sorted[m - 1] + sorted[m]) as f64 / 2.0
     };
     Metrics {
-        r1:    ranks.iter().filter(|&&r| r <= 1).count()  as f64 / n,
-        r5:    ranks.iter().filter(|&&r| r <= 5).count()  as f64 / n,
-        r10:   ranks.iter().filter(|&&r| r <= 10).count() as f64 / n,
+        r1: ranks.iter().filter(|&&r| r <= 1).count() as f64 / n,
+        r5: ranks.iter().filter(|&&r| r <= 5).count() as f64 / n,
+        r10: ranks.iter().filter(|&&r| r <= 10).count() as f64 / n,
         med_r,
-        mrr:   ranks.iter().map(|&r| 1.0 / r as f64).sum::<f64>() / n,
+        mrr: ranks.iter().map(|&r| 1.0 / r as f64).sum::<f64>() / n,
     }
 }
 
@@ -206,8 +226,10 @@ fn main() {
     let (train_set, test_set) = dataset.split_at(N_TRAIN);
 
     println!("B23 Cross-Modal Retrieval Benchmark");
-    println!("  {N_PAIRS} pairs  {N_TRAIN} train  {} test  {N_CLASSES} classes  D={DIM}  sigma={SIGMA}",
-        dataset.len() - N_TRAIN);
+    println!(
+        "  {N_PAIRS} pairs  {N_TRAIN} train  {} test  {N_CLASSES} classes  D={DIM}  sigma={SIGMA}",
+        dataset.len() - N_TRAIN
+    );
 
     let (mut net, m0, m1) = build_net();
     let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
@@ -215,8 +237,10 @@ fn main() {
 
     println!(
         "  m0 kernels={}  m1 kernels={}  edges 0→1={}  edges 1→0={}  labelled={}",
-        net.kernel_count(m0), net.kernel_count(m1),
-        net.cross_edge_count(m0, m1), net.cross_edge_count(m1, m0),
+        net.kernel_count(m0),
+        net.kernel_count(m1),
+        net.cross_edge_count(m0, m1),
+        net.cross_edge_count(m1, m0),
         kernel_class.len(),
     );
 
@@ -224,7 +248,7 @@ fn main() {
     // if src/dst are swapped independently of the query selection.
     let fwd_q: Vec<[f64; DIM]> = test_set.iter().map(|(x1, _, _)| *x1).collect();
     let rev_q: Vec<[f64; DIM]> = test_set.iter().map(|(_, x2, _)| *x2).collect();
-    let t_cls: Vec<u32>         = test_set.iter().map(|(_, _, c)| *c).collect();
+    let t_cls: Vec<u32> = test_set.iter().map(|(_, _, c)| *c).collect();
 
     let fwd = evaluate(&net, &fwd_q, &t_cls, &kernel_class, m0, m1);
     let rev = evaluate(&net, &rev_q, &t_cls, &kernel_class, m1, m0);
@@ -233,11 +257,36 @@ fn main() {
 
     println!("\n| Metric | m0→m1 | m1→m0 | random (m0→m1) |");
     println!("|--------|-------|-------|----------------|");
-    println!("| R@1    | {:.3}  | {:.3}  | {:.4}          |", fwd.r1,    rev.r1,    1.0 / n_m1);
-    println!("| R@5    | {:.3}  | {:.3}  | {:.4}          |", fwd.r5,    rev.r5,    5.0 / n_m1);
-    println!("| R@10   | {:.3}  | {:.3}  | {:.4}          |", fwd.r10,   rev.r10,  10.0 / n_m1);
-    println!("| MedR   | {:.1}   | {:.1}   | {:.1}            |", fwd.med_r, rev.med_r, n_m1 / 2.0);
-    println!("| MRR    | {:.3}  | {:.3}  | {:.5}         |", fwd.mrr,   rev.mrr,   1.0 / n_m1);
+    println!(
+        "| R@1    | {:.3}  | {:.3}  | {:.4}          |",
+        fwd.r1,
+        rev.r1,
+        1.0 / n_m1
+    );
+    println!(
+        "| R@5    | {:.3}  | {:.3}  | {:.4}          |",
+        fwd.r5,
+        rev.r5,
+        5.0 / n_m1
+    );
+    println!(
+        "| R@10   | {:.3}  | {:.3}  | {:.4}          |",
+        fwd.r10,
+        rev.r10,
+        10.0 / n_m1
+    );
+    println!(
+        "| MedR   | {:.1}   | {:.1}   | {:.1}            |",
+        fwd.med_r,
+        rev.med_r,
+        n_m1 / 2.0
+    );
+    println!(
+        "| MRR    | {:.3}  | {:.3}  | {:.5}         |",
+        fwd.mrr,
+        rev.mrr,
+        1.0 / n_m1
+    );
     let _ = n_m0;
 
     assert!(

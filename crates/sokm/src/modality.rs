@@ -83,11 +83,7 @@ pub trait Modality: Send + Sync {
     /// `current_tick` is used to compute kernel age.
     ///
     /// Default impl ignores hints and delegates to `compact()`.
-    fn compact_with_importance(
-        &mut self,
-        hints: &[f64],
-        current_tick: u64,
-    ) -> Vec<Option<usize>> {
+    fn compact_with_importance(&mut self, hints: &[f64], current_tick: u64) -> Vec<Option<usize>> {
         let _ = hints;
         let _ = current_tick;
         self.compact()
