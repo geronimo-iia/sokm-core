@@ -43,6 +43,13 @@ pub trait KernelStore {
     /// Stm::update (which evicts the min-excitation kernel within STM indices only).
     fn min_excitation_idx(&self) -> Option<usize>;
 
+    fn set_centroid(&mut self, i: usize, centroid: &[f64]);
+    fn set_sigma(&mut self, i: usize, sigma: f64);
+    fn set_excitation(&mut self, i: usize, excitation: u64);
+    /// Direct assignment — bypasses the high-water mark of `touch`.
+    /// Use only for merge or snapshot-restore operations.
+    fn set_last_activated(&mut self, i: usize, tick: u64);
+
     /// Mark kernel i as extinct. Skipped in all activation and growth computations.
     /// [Hoya pp. 80–99, Rule 3]
     fn mark_extinct(&mut self, i: usize);
@@ -120,6 +127,19 @@ impl KernelStore for DefaultKernelStore {
         if tick > self.kernels[i].last_activated {
             self.kernels[i].last_activated = tick;
         }
+    }
+    fn set_centroid(&mut self, i: usize, centroid: &[f64]) {
+        self.kernels[i].centroid.clear();
+        self.kernels[i].centroid.extend_from_slice(centroid);
+    }
+    fn set_sigma(&mut self, i: usize, sigma: f64) {
+        self.kernels[i].sigma = sigma;
+    }
+    fn set_excitation(&mut self, i: usize, excitation: u64) {
+        self.kernels[i].excitation = excitation;
+    }
+    fn set_last_activated(&mut self, i: usize, tick: u64) {
+        self.kernels[i].last_activated = tick;
     }
     fn mark_extinct(&mut self, i: usize) {
         self.kernels[i].extinct = true;
@@ -406,5 +426,37 @@ mod tests {
     fn set_class_oob_panics() {
         let mut store = DefaultKernelStore::new();
         store.set_class(0, 1); // OOB — should panic
+    }
+
+    #[test]
+    fn set_centroid_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0, 2.0], 0.5, Some(0));
+        store.set_centroid(0, &[9.9, 8.8]);
+        assert_eq!(store.centroid(0), &[9.9, 8.8]);
+    }
+
+    #[test]
+    fn set_sigma_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_sigma(0, 3.14);
+        assert!((store.sigma(0) - 3.14).abs() < 1e-10);
+    }
+
+    #[test]
+    fn set_excitation_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_excitation(0, 42);
+        assert_eq!(store.excitation(0), 42);
+    }
+
+    #[test]
+    fn set_last_activated_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_last_activated(0, 99);
+        assert_eq!(store.last_activated(0), 99);
     }
 }
