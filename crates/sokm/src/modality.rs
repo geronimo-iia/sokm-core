@@ -76,6 +76,23 @@ pub trait Modality: Send + Sync {
     /// Returns the old→new index map. Must only be called between ticks.
     fn compact(&mut self) -> Vec<Option<usize>>;
 
+    /// Compact with per-kernel importance hints from external sources.
+    ///
+    /// `hints[i]` is the cross-modal edge weight sum for kernel `i` — added to the
+    /// intra-modal importance score before the extinction threshold check.
+    /// `current_tick` is used to compute kernel age.
+    ///
+    /// Default impl ignores hints and delegates to `compact()`.
+    fn compact_with_importance(
+        &mut self,
+        hints: &[f64],
+        current_tick: u64,
+    ) -> Vec<Option<usize>> {
+        let _ = hints;
+        let _ = current_tick;
+        self.compact()
+    }
+
     /// Run a maintenance pass: compact extinct kernels, then merge redundant ones if configured.
     ///
     /// Returns the old→new index map (same contract as `compact`). Returns an empty vec
