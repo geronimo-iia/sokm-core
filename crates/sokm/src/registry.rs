@@ -91,7 +91,7 @@ pub struct ModalityDescriptor {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct NetworkOntology {
     pub modalities: Vec<ModalityDescriptor>,
-    pub classes: ClassRegistry,
+    classes: Vec<ClassRegistry>,
 }
 
 impl NetworkOntology {
@@ -99,6 +99,7 @@ impl NetworkOntology {
     pub fn add_modality(&mut self, desc: ModalityDescriptor) -> usize {
         let idx = self.modalities.len();
         self.modalities.push(desc);
+        self.classes.push(ClassRegistry::default());
         idx
     }
 
@@ -113,8 +114,8 @@ impl NetworkOntology {
     /// sequentially alongside `ModalNetworkBuilder`.
     pub fn set_modality(&mut self, idx: usize, desc: ModalityDescriptor) {
         if idx >= self.modalities.len() {
-            self.modalities
-                .resize_with(idx + 1, ModalityDescriptor::default);
+            self.modalities.resize_with(idx + 1, ModalityDescriptor::default);
+            self.classes.resize_with(idx + 1, ClassRegistry::default);
         }
         self.modalities[idx] = desc;
     }
@@ -140,8 +141,24 @@ impl NetworkOntology {
             .find(|(_, d)| d.name == name)
     }
 
-    pub fn describe_class(&self, class: u32) -> String {
-        self.classes.get_or_name(class)
+    /// Per-modality class registry for `modal_idx`.
+    ///
+    /// Returns an empty fallback registry (no panic) when `modal_idx` is out of range.
+    /// This matches `describe_activation`'s contract: out-of-range modality → graceful fallback.
+    pub fn classes_for(&self, modal_idx: usize) -> &ClassRegistry {
+        static EMPTY: std::sync::OnceLock<ClassRegistry> = std::sync::OnceLock::new();
+        self.classes
+            .get(modal_idx)
+            .unwrap_or_else(|| EMPTY.get_or_init(ClassRegistry::default))
+    }
+
+    pub fn classes_for_mut(&mut self, modal_idx: usize) -> &mut ClassRegistry {
+        // Extend if needed — same gap-fill contract as set_modality.
+        if modal_idx >= self.classes.len() {
+            self.classes.resize_with(modal_idx + 1, ClassRegistry::default);
+            self.modalities.resize_with(modal_idx + 1, ModalityDescriptor::default);
+        }
+        &mut self.classes[modal_idx]
     }
 
     /// Human-readable label for an activation: `"audio/bark"`, `"audio/unlabelled"`,
@@ -171,7 +188,7 @@ impl NetworkOntology {
             modal_name
         };
         let class_name = match kernel_class {
-            Some(c) => self.classes.get_or_name(c),
+            Some(c) => self.classes_for(modal_idx).get_or_name(c),
             None => "unlabelled".to_owned(),
         };
         format!("{modal_name}/{class_name}")
@@ -271,18 +288,8 @@ mod tests {
     #[test]
     fn ontology_describe_activation_named() {
         let mut o = NetworkOntology::default();
-        o.add_modality(ModalityDescriptor {
-            name: "audio".into(),
-            ..Default::default()
-        });
-        o.classes.register(
-            3,
-            ClassEntry {
-                name: "bark".into(),
-                description: None,
-                created_tick: 0,
-            },
-        );
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.classes_for_mut(0).register(3, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
         assert_eq!(o.describe_activation(0, Some(3)), "audio/bark");
     }
 
@@ -363,5 +370,45 @@ mod tests {
         // empty name → falls through to unknown_{idx}
         assert_eq!(o.describe_activation(0, None), "unknown_0/unlabelled");
         assert_eq!(o.describe_activation(0, Some(1)), "unknown_0/class_1");
+    }
+
+    #[test]
+    fn per_modality_registry_independent() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
+        o.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        o.classes_for_mut(1).register(1, ClassEntry { name: "vehicle".into(), description: None, created_tick: 0 });
+        // Same class id, different names per modality — independent namespaces.
+        assert_eq!(o.classes_for(0).get_or_name(1), "bark");
+        assert_eq!(o.classes_for(1).get_or_name(1), "vehicle");
+    }
+
+    #[test]
+    fn classes_for_out_of_range_returns_empty_registry() {
+        let o = NetworkOntology::default();
+        // No modalities registered — out-of-range access returns empty fallback, no panic.
+        assert_eq!(o.classes_for(99).get_or_name(1), "class_1");
+    }
+
+    #[test]
+    fn describe_activation_routes_to_modality_registry() {
+        let mut o = NetworkOntology::default();
+        o.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+        o.add_modality(ModalityDescriptor { name: "semantic".into(), ..Default::default() });
+        o.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+        o.classes_for_mut(1).register(1, ClassEntry { name: "vehicle".into(), description: None, created_tick: 0 });
+        // Each modality resolves class 1 from its own registry.
+        assert_eq!(o.describe_activation(0, Some(1)), "audio/bark");
+        assert_eq!(o.describe_activation(1, Some(1)), "semantic/vehicle");
+    }
+
+    #[test]
+    fn set_modality_gap_fill_also_fills_classes() {
+        let mut o = NetworkOntology::default();
+        o.set_modality(2, ModalityDescriptor { name: "vision".into(), ..Default::default() });
+        // Gap-filled slots 0 and 1 must have empty registries, not panic.
+        assert_eq!(o.classes_for(0).get_or_name(1), "class_1");
+        assert_eq!(o.classes_for(2).get_or_name(1), "class_1");
     }
 }
