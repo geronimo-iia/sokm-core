@@ -720,6 +720,52 @@ mod tests {
         // kernel_count() == 0, so any index is out of bounds
         g.emotion_vars(0);
     }
+
+    #[test]
+    fn emotional_compact_after_p1_extinction() {
+        // p1_kernel = Some(3): extinct when inactive for strictly more than 3 ticks.
+        let cfg_grow = EmotionalGraphConfig {
+            kernel: KernelConfig {
+                theta_k: 2.0,
+                sigma_0: 0.001,
+                p1_kernel: Some(3),
+                ..kernel_cfg()
+            },
+            ..graph_cfg()
+        };
+        let mut g = TestGraph::new(HashEdgeStore::new(), cfg_grow);
+
+        // Grow 3 kernels at widely spaced positions (sigma_0=0.001 → no cross-activation).
+        g.tick(&[0.0],  Some(0), [0.0, 0.0], 1, DecayMode::Apply);
+        g.tick(&[10.0], Some(0), [0.0, 0.0], 2, DecayMode::Apply);
+        g.tick(&[20.0], Some(0), [0.0, 0.0], 3, DecayMode::Apply);
+        assert_eq!(g.kernel_count(), 3);
+
+        // Switch to non-growing config; activate near kernel 1 (pos 10.0) at tick 5.
+        // Kernel 0 (last_activated=1): 5-1=4 > 3 → extinct.
+        // Kernel 1 (last_activated=2): 5-2=3, not > 3 → alive.
+        // Kernel 2 (last_activated=3): 5-3=2 ≤ 3 → alive.
+        let cfg_normal = EmotionalGraphConfig {
+            kernel: KernelConfig {
+                theta_k: 0.1,
+                sigma_0: 0.001,
+                p1_kernel: Some(3),
+                ..kernel_cfg()
+            },
+            ..graph_cfg()
+        };
+        g.cfg = cfg_normal;
+        g.tick(&[10.0], Some(0), [0.0, 0.0], 5, DecayMode::Apply);
+
+        let removed = g.compact();
+        assert_eq!(removed, 1, "exactly one kernel should be extinct");
+        assert_eq!(g.kernel_count(), 2, "two kernels must survive compact");
+        assert_eq!(
+            g.emotions.len(),
+            g.kernel_count(),
+            "emotion store must stay in sync with kernel store after compact"
+        );
+    }
 }
 
 #[cfg(test)]
