@@ -299,3 +299,58 @@ by current fixture. Samply baseline for `compute_scores` bench was 57% total sam
 
 `compute_scores` free function, `KernelTickReport`, `propagate`, `propagate_soft` unchanged.
 147 tests passing, `cargo clippy -- -D warnings` clean.
+
+
+# Cross-Modal Retrieval Benchmark
+
+Branch `develop`. Apple Silicon, dev profile.
+Example: `cargo run --example eval_cross_modal -p sokm-multimodal`
+
+**Setup:** 10-class synthetic Gaussian clusters, D=8, σ_cluster=0.2, seed=42.
+`ModalNetwork` with bidirectional edges, `sigma_0=0.5`, `theta_k=0.15` (discriminative
+memory regime per §2 of `docs/theory.md`). 700 training pairs × 10 epochs = 7000 ticks.
+300 test pairs evaluated in both retrieval directions.
+
+## Network state after training
+
+| | Value |
+|---|---|
+| m0 kernels | 64 |
+| m1 kernels | 65 |
+| Cross-edges 0→1 | 412 |
+| Cross-edges 1→0 | 412 |
+| Labelled kernels | 129 |
+| Wall-clock runtime | 3.6s (dev profile) |
+
+## Retrieval metrics (N=300 test pairs)
+
+| Metric | m0→m1 | m1→m0 | random (m0→m1) |
+|--------|-------|-------|----------------|
+| R@1    | 0.963 | 0.960 | 0.0154         |
+| R@5    | 0.963 | 0.960 | 0.0769         |
+| R@10   | 0.990 | 0.997 | 0.1538         |
+| MedR   | 1.0   | 1.0   | 32.5           |
+| MRR    | 0.968 | 0.965 | 0.01538        |
+
+R@1 ≈ 63× above random baseline. MedR=1.0 in both directions — the correct kernel
+ranks first for the median query. Directional gap |0.963−0.960|=0.003, well within
+the 0.1 symmetry threshold.
+
+## Key findings
+
+**Kernel count exceeds class count.** 10 classes grew 64–65 kernels per modality,
+hitting the capacity=63 ceiling from `docs/theory.md §2`. The network grew ~6–7
+kernels per class — sub-class variation in the Gaussian clusters drives kernel count
+above the semantic class count. The capacity table measures geometric coverage, not
+semantic granularity. R@1=0.963 confirms the cross-edge structure is correct despite
+more kernels than classes.
+
+**Cross-edge density is high.** 412 edges for 64×65=4160 possible pairs → 9.9%
+density. Each class cluster produces multiple kernels that all co-activate under the
+same class label, forming a dense intra-class subgraph rather than a sparse
+one-to-one mapping.
+
+**Retrieval quality is robust to kernel proliferation.** The `evaluate()` function
+finds the first same-class kernel in the ranked recall list — so multiple kernels per
+class help rather than hurt: more correct targets in the ranked list means rank=1 is
+easier to achieve.

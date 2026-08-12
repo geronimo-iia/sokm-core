@@ -104,6 +104,12 @@ B in sokm is not a hard cap. It is the steady-state reached when insertion rate
    approximation theory to account for post-insertion weight dynamics. This is
    an open research question.
 
+   **Empirical data point:** on a 10-class synthetic task (D=8, σ_cluster=0.2,
+   700 training pairs × 10 epochs), R@1=0.963 in both retrieval directions.
+   This is a lower bound on achievable retrieval quality for this configuration,
+   not a formal bound. See `examples/eval_cross_modal.rs` and
+   `docs/benchmarks.md` §"Cross-Modal Retrieval Benchmark".
+
 4. **`theta_k` and `p1_kernel` interact.** Lower `theta_k` → more insertions →
    higher B for the same `p1_kernel`. To target a specific B, both parameters
    must be tuned jointly.
@@ -202,3 +208,13 @@ and `docs/configuration.md` for `MergeSimilarConfig`.
 3. **Hebbian dynamics not modelled.** The experiment measures geometric
    capacity (can the kernel set cover N patterns?) not associative retrieval
    quality after Hebbian training. See open question in §1.3 above.
+
+   **Cross-modal retrieval benchmark:** training on 10-class Gaussian clusters
+   at `(sigma_0=0.5, theta_k=0.15)` grew 64–65 kernels per modality for 10
+   classes — at the capacity=63 ceiling from the table above. The network grew
+   ~6–7 kernels per class, not 1. Sub-class variation in the Gaussian clusters
+   drives kernel count above the class count: the capacity table measures
+   geometric coverage, not semantic granularity. R@1=0.963 confirms correct
+   cross-edge structure despite more kernels than classes. See
+   `examples/eval_cross_modal.rs` and `docs/benchmarks.md`
+   §"Cross-Modal Retrieval Benchmark" for full results.
