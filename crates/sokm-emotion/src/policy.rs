@@ -97,6 +97,12 @@ impl Default for DecayPolicy {
     }
 }
 
+impl DecayPolicy {
+    pub fn validate(&self) -> Result<(), EmotionConfigError> {
+        self.clamp.validate()
+    }
+}
+
 impl GlobalEmotionPolicy for DecayPolicy {
     fn decay_factor(&self) -> f64 {
         self.decay
@@ -219,6 +225,20 @@ mod tests {
         };
         let s = p.apply(EmotionState { e1: 10.0, e2: 0.0 });
         assert_eq!(s.e1, 3.0);
+    }
+
+    #[test]
+    fn decay_policy_validate_propagates_clamp_error() {
+        let p = DecayPolicy {
+            decay: 0.99,
+            clamp: ClampPolicy {
+                e1_min: 1.0,
+                e1_max: 0.0,
+                e2_min: -2.0,
+                e2_max: 2.0,
+            },
+        };
+        assert!(p.validate().is_err());
     }
 
     #[test]
