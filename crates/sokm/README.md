@@ -82,7 +82,7 @@ registry.register(2, ClassEntry { name: "tasks".into(), description: None, creat
 assert_eq!(registry.class_for_name("facts"), Some(1));
 
 // Next unoccupied id for a new concept
-assert_eq!(registry.next_available(), 3);
+assert_eq!(registry.next_available(), Some(3));
 
 // Readable label even for unregistered ids
 assert_eq!(registry.get_or_name(99), "class_99");

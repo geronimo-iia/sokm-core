@@ -47,7 +47,7 @@ fn main() {
         registry.class_for_name("bark")
     );
     println!("Fallback for unknown id 99 → {}", registry.get_or_name(99));
-    println!("Next available id          → {}", registry.next_available());
+    println!("Next available id          → {:?}", registry.next_available());
 
     // ── 2. Build a network ontology ────────────────────────────────────────────
     let mut ontology = NetworkOntology::default();
