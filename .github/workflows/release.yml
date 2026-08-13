@@ -30,9 +30,6 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      - name: Test (serde feature)
-        run: cargo test --workspace --features serde
-
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny

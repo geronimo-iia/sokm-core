@@ -62,11 +62,9 @@ Benchmark results are not committed. Record significant results manually in a PR
 |---------|-------|---------|---------|
 | `simd` | `sokm-kernel` | `batch_gaussian_simd` via `wide::f64x4` — 2.35× scoring speedup at 358d/10k | off |
 | `simd` | `sokm-emotion` | Delegates to `sokm-kernel/simd` | off |
-| `serde` | `sokm` | `Serialize`/`Deserialize` on all public types | off |
-| `serde` | `sokm-kernel` | `Serialize`/`Deserialize` on all public types | off |
-| `serde` | `sokm-emotion` | `Serialize`/`Deserialize` on all public types | off |
-| `serde` | `sokm-multimodal` | `Serialize`/`Deserialize` on all public types | off |
-| `simd`  | `sokm-multimodal` | Delegates to `sokm-kernel/simd` | off |
+| `simd` | `sokm-multimodal` | Delegates to `sokm-kernel/simd` | off |
+
+`serde` is an unconditional dependency across all crates — `Serialize`/`Deserialize` derives are always available, no feature flag needed.
 
 ## Commit style
 
@@ -106,11 +104,12 @@ Hotfixes branch from the relevant tag and merge back to `main`.
 - [ ] All tests pass (simd): `cargo test --workspace --features sokm-kernel/simd`
 - [ ] Doc tests pass: `cargo test --workspace --doc`
 - [ ] Formatted: `cargo fmt --all -- --check`
-- [ ] No lint issues: `cargo clippy --all-targets --all-features -- -D warnings`
+- [ ] No lint issues: `cargo clippy --all-targets -- -D warnings`
+- [ ] No lint issues (simd): `cargo clippy -p sokm-kernel -p sokm-emotion -p sokm-multimodal --features simd -- -D warnings`
 - [ ] Deny clean: `cargo deny check`
 - [ ] Release build clean: `cargo build --workspace --release --locked`
 - [ ] Examples compile: `cargo build --workspace --examples`
-- [ ] Bench compiles: `cargo bench --workspace --all-features --no-run`
+- [ ] Bench compiles: `cargo bench --workspace --no-run`
 - [ ] Dry-run publish: `cargo release --dry-run` (publishes `sokm` → `sokm-kernel` → `sokm-emotion` → `sokm-multimodal`)
 - [ ] `CHANGELOG.md` section dated and complete
 - [ ] Public types have `///` rustdoc; `cargo doc --workspace --no-deps --all-features` zero warnings

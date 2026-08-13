@@ -6,6 +6,39 @@ This file covers decisions intrinsic to the `sokm`, `sokm-kernel`, `sokm-emotion
 `sokm-multimodal` crates. Decisions for upper layers (memory, store, encoder, MCP) are out of
 scope for this repo.
 
+## v0.4.0 — 2026-07-31 / 2026-08-12
+
+### Architecture
+
+| Decision | Summary |
+| -------- | ------- |
+| [modality-contract](0.4.0/modality-contract.md) | `Modality` in `sokm`, `event_time` rename, `newly_labelled` surface, `Send+Sync` supertraits, serde hard dep |
+| [gestalt](0.4.0/gestalt.md) | dims owned by graph, field encapsulation (`pub(crate)`), drop redundant `compute_scores` |
+| [kernel-layer](0.4.0/kernel-layer.md) | `KernelTickParams`, sentinel→`Option<T>`, `touch` high-water mark, `DecayMode::Freeze` |
+| [modal-network](0.4.0/modal-network.md) | `ModalNetwork` N-modality directed topology, two-phase tick, `build()`→`Result`, no serde on the network itself |
+| [emotional-configured-modality](0.4.0/emotional-configured-modality.md) | `EmotionalConfiguredModality` adapter — `e_target` stays call-time for phase-driven variation |
+| [class-taxonomy-ontology](0.4.0/class-taxonomy-ontology.md) | `ClassRegistry`, `ModalityDescriptor`, `NetworkOntology` in `sokm` — advisory name layer |
+| [per-modality-class-registry](0.4.0/per-modality-class-registry.md) | `NetworkOntology.classes` → `Vec<ClassRegistry>`; `classes_for`/`classes_for_mut` accessors |
+| [modal-maintain](0.4.0/modal-maintain.md) | `Modality::maintain` trait method; `ModalNetwork::maintain` reindexes all cross edges |
+| [kernel-maintain](0.4.0/kernel-maintain.md) | `maintain`/`maintain_with_map` — caller-driven lifecycle; composed M1∘M2 index map |
+| [merge-similar](0.4.0/merge-similar.md) | Greedy O(n²) kernel consolidation; weighted-centroid merge rule; `compact_with_map` once after all merges |
+| [importance-weighted-extinction](0.4.0/importance-weighted-extinction.md) | Forgetron-inspired importance score replaces age-only extinction; cross-edge hints injected via `compact_with_importance` hook on `Modality` trait |
+| [adaptive-sigma-update](0.4.0/adaptive-sigma-update.md) | Hoya §3.4 EMA σ update — opt-in via `sigma_lr: Option<f64>`; best-match kernel only; `!grew` guard; in-place SIMD cache update |
+
+### Versioning
+
+| Decision | Summary |
+| -------- | ------- |
+| [versioning-policy](0.4.0/versioning-policy.md) | No `#[non_exhaustive]` before 1.0; semver minor bump for any public type change; policy replaces compiler enforcement |
+
+### Performance
+
+| Decision | Summary |
+| -------- | ------- |
+| [activation-fn-enum](0.4.0/activation-fn-enum.md) | `ActivationFn::Compact` removes `exp()` from hot path; Gaussian remains default |
+| [cross-edge-forward-index](0.4.0/cross-edge-forward-index.md) | Forward index on `CrossEdgeStore`; `targets()`/`sources()` → `impl Iterator`; 54× speedup at 10k edges |
+| [scores-scratch-buffer](0.4.0/scores-scratch-buffer.md) | `scores_scratch` on `KernelGraph`; `compute_scores_into` no-alloc; single clone per tick |
+
 ## v0.3.0 — 2026-07-30
 
 ### Performance

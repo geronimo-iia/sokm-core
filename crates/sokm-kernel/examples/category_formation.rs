@@ -10,7 +10,7 @@
 
 use sokm::{DecayMode, SokmConfig, SparseEdgeStore};
 use sokm_kernel::store::KernelStore;
-use sokm_kernel::{KernelConfig, KernelGraph, compute_scores};
+use sokm_kernel::{KernelConfig, KernelGraph, KernelTickParams, compute_scores};
 
 fn main() {
     let sokm_cfg = SokmConfig::default();
@@ -38,10 +38,12 @@ fn main() {
         let report = graph.tick(
             x,
             Some(class),
-            tick as u64,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
+            &KernelTickParams {
+                current_tick: tick as u64,
+                sokm_cfg: &sokm_cfg,
+                kernel_cfg: &kernel_cfg,
+                decay: DecayMode::Apply,
+            },
         );
         if report.grew {
             println!(
@@ -65,7 +67,7 @@ fn main() {
     let mut correct = 0;
     for &(x, expected) in queries {
         // Nearest kernel by direct activation score → its class label
-        let scores = compute_scores(graph.kernels(), x);
+        let scores = compute_scores(graph.kernels(), x, &kernel_cfg);
         let predicted = scores
             .iter()
             .enumerate()

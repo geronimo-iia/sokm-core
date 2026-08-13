@@ -32,6 +32,8 @@ the correct Hoya update order (kernel tick → per-kernel update → global stat
 - **Attentive condition** — gates whether the system is focused or distressed [Hoya Eq. 10.7]
 - **Salience scoring** — per-kernel multiplier for emotion-weighted recall (enabled via `alpha > 0`)
 - **Pluggable `GlobalEmotionPolicy`** — `IdentityPolicy` (exact Hoya), `ClampPolicy`, `DecayPolicy`
+- **`impl Modality for EmotionalKernelGraph`** — direct `Modality` implementation using `emotion.optimal` as `e_target`; enables use in `ModalNetwork`; `Modality::maintain()` delegates to `KernelGraph::maintain_with_map` (reindexes `EmotionStore` in lockstep)
+- **`EmotionalConfiguredModality`** — adapter with public `e_target: [f64; 2]` for phase-driven variation (Hoya HA-GRNN training phases); `Modality::maintain()` delegates to the inner `KernelGraph::maintain_with_map`
 
 ## Usage
 
@@ -71,7 +73,6 @@ for t in 0..10u64 {
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `serde` | off | `Serialize`/`Deserialize` for all public types |
 | `simd`  | off | SIMD scoring via `sokm-kernel/simd` |
 
 ## Policy types
@@ -151,10 +152,12 @@ Attentive after silence:
 ## Crate map
 
 ```
-sokm              ← link layer                              [sokm-core]
-sokm-kernel       ← kernel units, growth, STM               [sokm-core]
-sokm-emotion      ← per-kernel emotion variables, global state (this crate) [sokm-core]
-sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
+sokm              ← link layer + Modality trait                [sokm-core]
+sokm-kernel       ← kernel units, growth, STM, ConfiguredModality [sokm-core]
+sokm-emotion      ← per-kernel emotion variables, global state,
+                    EmotionalConfiguredModality (this crate)   [sokm-core]
+sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
+                    + ModalNetwork (N-modality)                 [sokm-core]
 ```
 
 ## API
@@ -168,11 +171,26 @@ sokm-multimodal   ← Gestalt K³ cross-modal memory           [sokm-core]
 | `EmotionalKernelGraph::global_state()` | Current `(E₁, E₂)` global emotion state |
 | `EmotionalKernelGraph::emotion_vars(i)` | Per-kernel emotion variables `[e1, e2]` for kernel `i` |
 | `EmotionalKernelGraph::is_attentive()` | Whether attentive condition holds |
-| `EmotionalKernelGraph::propagate_soft(x)` | Score all kernels then spread activation through edges |
-| `EmotionalKernelGraph::compact()` | Merge pending edges into CSR; returns pruned count |
+| `EmotionalKernelGraph::cfg()` | Read-only reference to the `EmotionalGraphConfig` |
+| `EmotionalKernelGraph::kernel_count()` | Number of live kernels |
+| `EmotionalKernelGraph::stm_len()` | Current STM size |
+| `EmotionalKernelGraph::stm_indices()` | Slice of STM kernel indices |
+| `EmotionalKernelGraph::edge_count()` | Total edge count |
+| `EmotionalKernelGraph::propagate_soft(x)` | Score all kernels then spread activation through edges (uses `cfg.sokm`) |
+| `EmotionalKernelGraph::propagate_soft_with_cfg(x, cfg)` | Like above with a `SokmConfig` override |
+| `EmotionalKernelGraph::max_activation(x)` | Peak kernel activation score for input `x` |
+| `EmotionalKernelGraph::mark_extinct(pos)` | Manually mark kernel at `pos` extinct |
+| `EmotionalKernelGraph::compact()` | Prune extinct kernels; returns removed count |
+| `EmotionalKernelGraph::compact_with_map()` | Prune extinct kernels; returns index remapping `Vec<Option<usize>>` |
+| `EmotionalConfiguredModality::new(graph, e_target)` | `Modality` adapter; takes a pre-built `EmotionalKernelGraph` and initial `e_target: [f64; 2]` |
+| `EmotionalConfiguredModality.graph` | Public field — direct access to the inner `EmotionalKernelGraph` |
+| `EmotionalConfiguredModality.e_target` | Public field — current emotional target; update in place for phase-driven variation |
+| `EmotionalConfiguredModality::maintain()` | `Modality::maintain` impl; delegates to `KernelGraph::maintain_with_map`; reindexes `EmotionStore` in lockstep |
 | `salience(emotions, activated, alpha)` | Compute per-kernel salience scores |
+| `update_kernel_emotion_var(current, target, lambda_e)` | Per-kernel emotion blend step [Hoya Eq. 10.8] |
+| `update_global_emotion(prior, activations, lambda_e)` | Global emotion state recompute [Hoya Eq. 10.6] |
 | `EmotionConfig` | `lambda_e`, `theta_e`, `optimal`, `alpha` |
-| `EmotionalGraphConfig` | Bundles `sokm`, `kernel`, `emotion` configs |
+| `EmotionalGraphConfig` | Bundles `sokm`, `kernel`, `emotion` configs; `validate()` checks sub-configs |
 
 ## Design notes
 

@@ -31,7 +31,7 @@ compared to `weights` and `ticks`.
 - **Lazy construction at query time:** would require a full scan on first call after any mutation.
   Defeats the purpose and complicates invalidation logic.
 - **Keeping O(E) scan with a note:** acceptable for toy scale, wrong for production use.
-  The bench note `.claude/note-sources-o-e-reverse-scan.md` explicitly flagged this for fixing.
+  A prior internal note explicitly flagged this for fixing.
 
 ## Invariants
 

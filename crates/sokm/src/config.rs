@@ -1,6 +1,5 @@
 /// All parameters named after their Hoya equation references.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SokmConfig {
     /// Decay constant: w *= exp(-xi) per tick. [Hoya Eq 4.1]
     pub xi: f64,
@@ -232,7 +231,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "serde"))]
+#[cfg(test)]
 mod serde_tests {
     use super::*;
 

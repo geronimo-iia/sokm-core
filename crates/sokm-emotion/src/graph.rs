@@ -14,7 +14,6 @@ use crate::{
 };
 
 /// Report from one emotional SOKM tick.
-#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct EmotionalTickReport {
     /// Underlying KernelGraph tick report.
@@ -29,15 +28,11 @@ pub struct EmotionalTickReport {
 
 /// KernelGraph with per-kernel emotion variables and global emotion state.
 /// [Hoya Eqs. 10.6, 10.7, 10.8; pp. 212–221] \[DIRECT\]
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    feature = "serde",
-    serde(bound(
-        serialize = "S: serde::Serialize, K: serde::Serialize, P: serde::Serialize",
-        deserialize = "S: serde::de::DeserializeOwned, K: serde::de::DeserializeOwned, P: serde::de::DeserializeOwned",
-    ))
-)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "S: serde::Serialize, K: serde::Serialize, P: serde::Serialize",
+    deserialize = "S: serde::de::DeserializeOwned, K: serde::de::DeserializeOwned, P: serde::de::DeserializeOwned",
+))]
 pub struct EmotionalKernelGraph<S, K = DefaultKernelStore, P = IdentityPolicy>
 where
     S: EdgeStore<usize>,
@@ -110,6 +105,11 @@ where
     }
     /// Panics if `i >= kernel_count()`.
     pub fn emotion_vars(&self, i: usize) -> [f64; 2] {
+        let n = self.graph.kernel_count();
+        assert!(
+            i < n,
+            "emotion_vars: index {i} out of bounds (kernel_count={n})"
+        );
         self.emotions.get(i)
     }
     pub fn is_attentive(&self) -> bool {
@@ -123,14 +123,15 @@ where
         &self.cfg
     }
     pub fn propagate_soft(&self, x: &[f64]) -> Vec<(usize, f64)> {
-        self.graph.propagate_soft(x, &self.cfg.sokm)
+        self.graph
+            .propagate_soft(x, &self.cfg.kernel, &self.cfg.sokm)
     }
     /// Propagate using an explicit `SokmConfig`, ignoring the stored one.
     pub fn propagate_soft_with_cfg(&self, x: &[f64], cfg: &SokmConfig) -> Vec<(usize, f64)> {
-        self.graph.propagate_soft(x, cfg)
+        self.graph.propagate_soft(x, &self.cfg.kernel, cfg)
     }
     pub fn max_activation(&self, x: &[f64]) -> f64 {
-        sokm_kernel::max_activation(self.graph.kernels(), x)
+        sokm_kernel::max_activation(self.graph.kernels(), x, &self.cfg.kernel)
     }
     pub fn mark_extinct(&mut self, pos: usize) {
         self.graph.kernels_mut().mark_extinct(pos);
@@ -164,15 +165,20 @@ where
         current_tick: u64,
         decay: DecayMode,
     ) -> EmotionalTickReport {
-        // Step 1
-        let report = self.graph.tick(
-            x,
-            class,
-            current_tick,
-            &self.cfg.sokm,
-            &self.cfg.kernel,
-            decay,
+        debug_assert!(
+            e_target[0].is_finite() && e_target[1].is_finite(),
+            "e_target must be finite: got [{}, {}]",
+            e_target[0],
+            e_target[1]
         );
+        // Step 1
+        let params = sokm_kernel::KernelTickParams {
+            current_tick,
+            sokm_cfg: &self.cfg.sokm,
+            kernel_cfg: &self.cfg.kernel,
+            decay,
+        };
+        let report = self.graph.tick(x, class, &params);
 
         // Step 2
         if report.grew {
@@ -251,6 +257,7 @@ where
         removed
     }
 
+    #[must_use = "index map must be applied to all stores referencing this graph"]
     pub fn compact_with_map(&mut self) -> Vec<Option<usize>>
     where
         S: Reindex,
@@ -395,7 +402,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 2.0,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -404,7 +411,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 0.1,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -435,7 +442,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 2.0,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -444,7 +451,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 0.1,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -466,7 +473,6 @@ mod tests {
         assert_eq!(g.emotions.len(), g.kernel_count());
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn emotional_graph_serde_roundtrip() {
         let mut g = TestGraph::new(HashEdgeStore::new(), graph_cfg());
@@ -578,7 +584,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 2.0,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -587,7 +593,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 0.1,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -609,7 +615,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 2.0,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -618,7 +624,7 @@ mod tests {
             kernel: KernelConfig {
                 theta_k: 0.1,
                 sigma_0: 0.001,
-                p1_kernel: 3,
+                p1_kernel: Some(3),
                 ..kernel_cfg()
             },
             ..graph_cfg()
@@ -684,7 +690,6 @@ mod tests {
         assert_eq!(g1.emotion_vars(0), g2.emotion_vars(0));
     }
 
-    #[cfg(feature = "serde")]
     #[test]
     fn serde_roundtrip_with_decay_policy() {
         let cfg = EmotionalGraphConfig {
@@ -711,6 +716,60 @@ mod tests {
         let back: DecayGraph = serde_json::from_str(&json).unwrap();
         assert_eq!(back.kernel_count(), g.kernel_count());
         assert!((back.global_state().e1 - g.global_state().e1).abs() < 1e-10);
+    }
+
+    #[test]
+    #[should_panic(expected = "emotion_vars: index")]
+    fn emotion_vars_panics_on_out_of_bounds() {
+        let g = TestGraph::new(HashEdgeStore::new(), graph_cfg());
+        // kernel_count() == 0, so any index is out of bounds
+        g.emotion_vars(0);
+    }
+
+    #[test]
+    fn emotional_compact_after_p1_extinction() {
+        // p1_kernel = Some(3): extinct when inactive for strictly more than 3 ticks.
+        let cfg_grow = EmotionalGraphConfig {
+            kernel: KernelConfig {
+                theta_k: 2.0,
+                sigma_0: 0.001,
+                p1_kernel: Some(3),
+                ..kernel_cfg()
+            },
+            ..graph_cfg()
+        };
+        let mut g = TestGraph::new(HashEdgeStore::new(), cfg_grow);
+
+        // Grow 3 kernels at widely spaced positions (sigma_0=0.001 → no cross-activation).
+        g.tick(&[0.0], Some(0), [0.0, 0.0], 1, DecayMode::Apply);
+        g.tick(&[10.0], Some(0), [0.0, 0.0], 2, DecayMode::Apply);
+        g.tick(&[20.0], Some(0), [0.0, 0.0], 3, DecayMode::Apply);
+        assert_eq!(g.kernel_count(), 3);
+
+        // Switch to non-growing config; activate near kernel 1 (pos 10.0) at tick 5.
+        // Kernel 0 (last_activated=1): 5-1=4 > 3 → extinct.
+        // Kernel 1 (last_activated=2): 5-2=3, not > 3 → alive.
+        // Kernel 2 (last_activated=3): 5-3=2 ≤ 3 → alive.
+        let cfg_normal = EmotionalGraphConfig {
+            kernel: KernelConfig {
+                theta_k: 0.1,
+                sigma_0: 0.001,
+                p1_kernel: Some(3),
+                ..kernel_cfg()
+            },
+            ..graph_cfg()
+        };
+        g.cfg = cfg_normal;
+        g.tick(&[10.0], Some(0), [0.0, 0.0], 5, DecayMode::Apply);
+
+        let removed = g.compact();
+        assert_eq!(removed, 1, "exactly one kernel should be extinct");
+        assert_eq!(g.kernel_count(), 2, "two kernels must survive compact");
+        assert_eq!(
+            g.emotions.len(),
+            g.kernel_count(),
+            "emotion store must stay in sync with kernel store after compact"
+        );
     }
 }
 

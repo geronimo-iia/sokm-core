@@ -38,14 +38,11 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      - name: Test (serde feature)
-        run: cargo test --workspace --features serde
-
       - name: Test (simd feature)
         run: cargo test -p sokm-kernel --features simd
 
       - name: Clippy (simd feature)
-        run: cargo clippy --workspace --features simd -- -D warnings
+        run: cargo clippy -p sokm-kernel -p sokm-emotion -p sokm-multimodal --features simd -- -D warnings
 
       - uses: taiki-e/install-action@v2
         with:

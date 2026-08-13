@@ -21,11 +21,18 @@
 //! ```
 
 pub(crate) mod config;
+pub mod modality;
+pub(crate) mod registry;
+pub use registry::{
+    ClassAlignment, ClassAlignmentKey, ClassEntry, ClassRegistry, ModalityDescriptor,
+    NetworkOntology,
+};
 pub(crate) mod ops;
 pub(crate) mod sparse;
 pub(crate) mod store;
 
 pub use config::{SokmConfig, SokmConfigError, SokmConfigWarning};
+pub use modality::{ModalInput, Modality, ModalityReport};
 pub use ops::{
     DecayMode, SokmReport, decay, propagate, propagate_soft, prune, strengthen, tick, top_n,
 };

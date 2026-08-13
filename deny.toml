@@ -19,4 +19,7 @@ multiple-versions = "warn"
 wildcards = "deny"
 
 [advisories]
-ignore = []
+ignore = [
+  # paste unmaintained — dev-only transitive dep via nalgebra→simba; no safe upgrade available
+  "RUSTSEC-2024-0436",
+]

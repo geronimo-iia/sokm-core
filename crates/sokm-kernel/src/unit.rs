@@ -1,6 +1,5 @@
 /// Hoya kernel unit KF = {c_i, σ_i, η_i, ε_i}. [Hoya §3]
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelUnit {
     /// Centroid c_i ∈ ℝ^d.
     pub centroid: Vec<f64>,
@@ -14,6 +13,9 @@ pub struct KernelUnit {
     pub last_activated: u64,
     /// True if marked extinct by Rule 3.
     pub extinct: bool,
+    /// Logical tick when this kernel was created. 0 = created at or before tick 0.
+    #[serde(default)]
+    pub birth_tick: u64,
 }
 
 impl KernelUnit {
@@ -26,6 +28,7 @@ impl KernelUnit {
             excitation: 0,
             last_activated: 0,
             extinct: false,
+            birth_tick: 0,
         }
     }
 

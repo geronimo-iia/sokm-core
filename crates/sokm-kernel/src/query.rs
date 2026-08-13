@@ -17,7 +17,7 @@ pub fn best_match<S: EdgeStore<usize>>(
     if store.is_empty() {
         return None;
     }
-    let direct = compute_scores(store, x);
+    let direct = compute_scores(store, x, kernel_cfg);
     let fired: Vec<usize> = direct
         .iter()
         .enumerate()

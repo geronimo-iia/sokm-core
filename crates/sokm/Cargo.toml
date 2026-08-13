@@ -15,8 +15,7 @@ exclude = [".github/", "tests/", "docs/"]
 [dependencies]
 thiserror = { workspace = true }
 sprs = { workspace = true }
-serde = { workspace = true, optional = true }
-rmp-serde = { workspace = true, optional = true }
+serde = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
@@ -25,7 +24,6 @@ rmp-serde = { workspace = true }
 
 [features]
 default = []
-serde = ["dep:serde", "dep:rmp-serde"]
 
 [package.metadata.docs.rs]
 all-features = true

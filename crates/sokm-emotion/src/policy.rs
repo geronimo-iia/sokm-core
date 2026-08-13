@@ -1,6 +1,7 @@
+use crate::config::EmotionConfigError;
 use crate::state::EmotionState;
 
-pub trait GlobalEmotionPolicy {
+pub trait GlobalEmotionPolicy: Send + Sync {
     /// Pre-multiply factor applied to global state before adding activation sum.
     /// [Hoya Eq. 10.6 base: 1.0 — decay is an INFERRED extension for long-running agents]
     fn decay_factor(&self) -> f64;
@@ -10,8 +11,7 @@ pub trait GlobalEmotionPolicy {
 }
 
 /// Exact Hoya base equation: no bounding, no decay. \[DIRECT\]
-#[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct IdentityPolicy;
 
 impl GlobalEmotionPolicy for IdentityPolicy {
@@ -27,8 +27,7 @@ impl GlobalEmotionPolicy for IdentityPolicy {
 /// Clamp E₁ and E₂ to their defined ranges after each update. \[INFERRED\]
 /// Matches Hoya's discrete level structure: E₁ ∈ [-3,3], E₂ ∈ [-2,2].
 /// [Hoya pp. 214–215] [DIRECT for ranges; INFERRED for clamping as bounding rule]
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClampPolicy {
     pub e1_min: f64,
     pub e1_max: f64,
@@ -44,6 +43,24 @@ impl Default for ClampPolicy {
             e2_min: -2.0,
             e2_max: 2.0,
         }
+    }
+}
+
+impl ClampPolicy {
+    pub fn validate(&self) -> Result<(), EmotionConfigError> {
+        if self.e1_min > self.e1_max {
+            return Err(EmotionConfigError::InvalidClampPolicyE1(
+                self.e1_min,
+                self.e1_max,
+            ));
+        }
+        if self.e2_min > self.e2_max {
+            return Err(EmotionConfigError::InvalidClampPolicyE2(
+                self.e2_min,
+                self.e2_max,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -65,8 +82,7 @@ impl GlobalEmotionPolicy for ClampPolicy {
 /// `decay` valid range `(0, 1]`. `0.0` resets global to activation sum only (prior state wiped).
 /// `> 1.0` amplifies history (usually unintended).
 /// decay ∈ (0, 1]: state *= decay before adding activation sum.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DecayPolicy {
     pub decay: f64,
     pub clamp: ClampPolicy,
@@ -78,6 +94,12 @@ impl Default for DecayPolicy {
             decay: 0.99,
             clamp: ClampPolicy::default(),
         }
+    }
+}
+
+impl DecayPolicy {
+    pub fn validate(&self) -> Result<(), EmotionConfigError> {
+        self.clamp.validate()
     }
 }
 
@@ -203,5 +225,46 @@ mod tests {
         };
         let s = p.apply(EmotionState { e1: 10.0, e2: 0.0 });
         assert_eq!(s.e1, 3.0);
+    }
+
+    #[test]
+    fn decay_policy_validate_propagates_clamp_error() {
+        let p = DecayPolicy {
+            decay: 0.99,
+            clamp: ClampPolicy {
+                e1_min: 1.0,
+                e1_max: 0.0,
+                e2_min: -2.0,
+                e2_max: 2.0,
+            },
+        };
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn clamp_policy_valid_default_returns_ok() {
+        assert!(ClampPolicy::default().validate().is_ok());
+    }
+
+    #[test]
+    fn clamp_policy_inverted_e1_range_returns_err() {
+        let p = ClampPolicy {
+            e1_min: 1.0,
+            e1_max: 0.0,
+            e2_min: -2.0,
+            e2_max: 2.0,
+        };
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn clamp_policy_inverted_e2_range_returns_err() {
+        let p = ClampPolicy {
+            e1_min: -3.0,
+            e1_max: 3.0,
+            e2_min: 1.0,
+            e2_max: 0.0,
+        };
+        assert!(p.validate().is_err());
     }
 }

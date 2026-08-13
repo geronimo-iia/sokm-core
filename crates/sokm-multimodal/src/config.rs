@@ -1,7 +1,6 @@
 /// Combined configuration for GestaltKernelGraph — bundles all three config layers.
 /// Both modalities share the same SokmConfig and KernelConfig, matching Hoya's symmetric treatment.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct GestaltConfig {
     pub sokm: sokm::SokmConfig,
     pub kernel: sokm_kernel::KernelConfig,
@@ -13,14 +12,14 @@ impl GestaltConfig {
     pub fn validate(&self) -> Result<(), CrossConfigError> {
         self.sokm.validate().map_err(CrossConfigError::Sokm)?;
         self.kernel.validate().map_err(CrossConfigError::Kernel)?;
-        self.cross.validate()
+        self.cross.validate()?;
+        Ok(())
     }
 }
 
 /// Hebbian parameters for cross-modal edges. Independent of intra-modal SokmConfig.
 /// \[Hoya pp. 60–79; same three-rule Hebbian update as intra-modal\] \[INFERRED\]
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CrossSokmConfig {
     /// Propagation attenuation factor γ ∈ (0,1]. [Hoya Eq. 4.3]
     pub gamma: f64,
@@ -35,8 +34,9 @@ pub struct CrossSokmConfig {
     /// Decay factor ξ per tick. [Hoya Eq. 4.1]
     pub xi: f64,
     /// Inactivity extinction period for cross-modal edges, in ticks. [Hoya Rule 3]
-    /// Default: u64::MAX — disabled.
-    pub p1: u64,
+    /// `None` = disabled (default). `Some(n)` = prune after n ticks inactive.
+    #[serde(default)]
+    pub p1: Option<u64>,
     /// Require matching class labels for cross-modal strengthening.
     /// Default: true — co-occurrence alone does not strengthen.
     /// When false: any two labelled kernels strengthen regardless of class.
@@ -68,6 +68,9 @@ impl CrossSokmConfig {
         if self.delta < 0.0 {
             return Err(CrossConfigError::InvalidDelta(self.delta));
         }
+        if self.p1 == Some(0) {
+            return Err(CrossConfigError::InvalidP1);
+        }
         Ok(())
     }
 }
@@ -87,6 +90,8 @@ pub enum CrossConfigError {
     WInitExceedsWMax { w_init: f64, w_max: f64 },
     #[error("delta must be >= 0.0, got {0}")]
     InvalidDelta(f64),
+    #[error("p1 must be > 0 when set (Some(0) prunes every cross edge every tick)")]
+    InvalidP1,
 }
 
 impl Default for CrossSokmConfig {
@@ -98,7 +103,7 @@ impl Default for CrossSokmConfig {
             w_max: 1.0,
             min_weight: 0.001,
             xi: 0.01,
-            p1: u64::MAX,
+            p1: None,
             require_class_match: true,
         }
     }
@@ -135,5 +140,19 @@ mod tests {
             cfg.validate(),
             Err(CrossConfigError::InvalidGamma(_))
         ));
+    }
+
+    #[test]
+    fn cross_p1_zero_is_invalid() {
+        let mut cfg = GestaltConfig::default();
+        cfg.cross.p1 = Some(0);
+        assert!(matches!(cfg.validate(), Err(CrossConfigError::InvalidP1)));
+    }
+
+    #[test]
+    fn cross_p1_nonzero_is_valid() {
+        let mut cfg = GestaltConfig::default();
+        cfg.cross.p1 = Some(100);
+        assert!(cfg.validate().is_ok());
     }
 }

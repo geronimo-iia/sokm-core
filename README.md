@@ -76,6 +76,8 @@ Gestalt K³ makes that coupling explicit. Two independent kernel graphs are link
 
 The result is associative memory across sensory channels. Given a cue in one modality, the system propagates through learned cross-edges and recovers activations in the other. It does not look anything up — it reconstructs, from what it has learned to associate.
 
+When two modalities are labelled independently, the same concept may carry different `u32` ids in each. `ClassAlignment` lets you declare explicit cross-modal class equivalences — `audio:1` ↔ `semantic:7` — so cross-edge Hebbian binding binds the right concepts even when the integers disagree. Declare the same equivalence in both directions for symmetric binding.
+
 `sokm-multimodal` implements this layer.
 
 ## When to use
@@ -86,6 +88,12 @@ SOKM fits problems where:
 - **no retraining budget** — the system must learn incrementally in real time
 
 If you have a fixed dataset and a training budget, a neural net will outperform it. SOKM's edge is the stream — inputs that arrive one at a time, without a second pass.
+
+Known constraints:
+- Kernel count grows with input novelty — unbounded without periodic `compact()` / `maintain()`
+- No built-in dimensionality reduction — high-dimensional inputs (D > 512) increase scoring cost linearly; at D > 32 fixed `sigma_0` degrades discrimination (enable `KernelConfig::sigma_lr` for adaptive bandwidth)
+- Cross-modal binding requires class labels — unsupervised cross-modal association needs `require_class_match=false` and produces noisier edges
+- No persistence format for `ModalNetwork` — serialize each modality independently and reconstruct via `ModalNetworkBuilder`
 
 ## Crates
 
@@ -100,31 +108,46 @@ Upper layers — episodic memory — are built on top of these primitives and li
 
 ## Documentation
 
-- [Algorithm reference](docs/algorithm.md) — equations, parameters, tick() loop order (Hoya 2005)
+- [Algorithm reference](docs/algorithm.md) — equations, parameters, tick() loop order, merge_similar, maintain lifecycle (Hoya 2005)
+- [Configuration reference](docs/configuration.md) — all config structs, fields, defaults, calibration guidance; `ActivationFn`, `MergeSimilarConfig`
 - [Invariants](docs/invariants.md) — invariants that must hold across the codebase
+- [Composition guide](docs/composition.md) — how crates fit together; choosing an adapter; maintain() lifecycle
+- [Cross-modal memory](docs/cross-modal.md) — cross-edge lifecycle, calibration, async notes, ModalNetwork::maintain()
+- [Theory](docs/theory.md) — approximation bounds, capacity curves, merge threshold derivation, vMF connection for normalised inputs
+- [Benchmarks](docs/benchmarks.md) — tick performance, cross-edge operations, compact amortisation, memory footprint, SIMD, hash vs sparse, require_class_match
+- [Profiling](docs/profiling.md) — samply setup, hot-path findings, outcomes
+- [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop
+- [Testing guide](docs/testing.md) — suite layout, categories, bench commands
 - [Decisions](docs/decisions/README.md) — architectural decisions and rationale
+- [Experiments](docs/experiments/README.md) — reproducible benchmarks on real-world datasets (SNLI cross-modal retrieval)
 
 ## Usage
 
 ```toml
 [dependencies]
-sokm = "0.2"
-sokm-kernel = "0.2"
-sokm-emotion = "0.2"        # optional — emotion layer
-sokm-multimodal = "0.3"     # optional — cross-modal Gestalt K³ memory
+sokm = "0.4"
+sokm-kernel = "0.4"
+sokm-emotion = "0.4"        # optional — emotion layer
+sokm-multimodal = "0.4"     # optional — cross-modal Gestalt K³ memory
 ```
 
 **Kernel layer** — grow and activate kernels:
 
 ```rust
-use sokm::{HashEdgeStore, SokmConfig};
-use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph};
+use sokm::{DecayMode, HashEdgeStore, SokmConfig};
+use sokm_kernel::{DefaultKernelGraph, KernelConfig, KernelGraph, KernelTickParams};
 
-let mut graph: DefaultKernelGraph = KernelGraph::new(HashEdgeStore::default(), &KernelConfig::default());
-let cfg_sokm   = SokmConfig::default();
-let cfg_kernel = KernelConfig::default();
+let sokm_cfg   = SokmConfig::default();
+let kernel_cfg = KernelConfig::default();
+let mut graph: DefaultKernelGraph = KernelGraph::new(HashEdgeStore::default(), &kernel_cfg);
 
-let r = graph.tick(&[1.0, 0.0], Some(1), 0, &cfg_sokm, &cfg_kernel, false);
+let params = KernelTickParams {
+    current_tick: 0,
+    sokm_cfg: &sokm_cfg,
+    kernel_cfg: &kernel_cfg,
+    decay: DecayMode::Apply,
+};
+let r = graph.tick(&[1.0, 0.0], Some(1), &params);
 assert!(r.grew); // novel input — kernel grown
 ```
 
@@ -162,10 +185,29 @@ let mut g = DefaultGestaltGraph::new(HashEdgeStore::new(), HashEdgeStore::new(),
 g.tick(&[1.0, 0.0, 0.0, 0.0], &[0.0, 1.0, 0.0, 0.0], Some(0), 0, &cfg, DecayMode::Apply);
 
 // recall: modal1 cue → matching modal2 activations via learned cross-edges
-let results = g.recall_from_modal1(&[1.0, 0.0, 0.0, 0.0], &cfg);
+let results = g.recall_from(&[1.0, 0.0, 0.0, 0.0], 0, &cfg); // src=0 → modal1
 ```
 
 See also: [convergence](crates/sokm-multimodal/examples/convergence.rs) — two-class separation across modalities, [compact_lifecycle](crates/sokm-multimodal/examples/compact_lifecycle.rs) — extinct kernel pruning and reindex.
+
+**Class taxonomy and ontology** — name concepts and modalities, track self-organised labels:
+
+```rust
+use sokm::{ClassEntry, ClassRegistry, ModalityDescriptor, NetworkOntology};
+
+let mut registry = ClassRegistry::default();
+registry.register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+assert_eq!(registry.class_for_name("bark"), Some(1));
+assert_eq!(registry.next_available(), 2);
+
+let mut ontology = NetworkOntology::default();
+ontology.add_modality(ModalityDescriptor { name: "audio".into(), ..Default::default() });
+ontology.classes_for_mut(0).register(1, ClassEntry { name: "bark".into(), description: None, created_tick: 0 });
+assert_eq!(ontology.describe_activation(0, Some(1)), "audio/bark");
+assert_eq!(ontology.describe_activation(0, None),    "audio/unlabelled");
+```
+
+See also: [taxonomy guide](docs/taxonomy.md) — full registry API, `newly_labelled` events, LLM loop, serialization.
 
 ## MSRV
 

@@ -74,7 +74,7 @@ fn compact_and_tick_integrity() {
         kernel: KernelConfig {
             theta_k: 2.0,
             sigma_0: 0.001,
-            p1_kernel: 3,
+            p1_kernel: Some(3),
             ..kernel_cfg()
         },
         ..graph_cfg()

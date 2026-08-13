@@ -18,14 +18,15 @@ pub mod activation;
 pub mod config;
 pub mod graph;
 pub mod growth;
+pub mod modality;
 pub mod query;
 pub mod stm;
 pub mod store;
 pub mod unit;
 
-// Primary surface — re-exported at crate root for direct ECS use
+// Primary surface — re-exported at crate root for direct use
 pub use activation::{compact, gaussian};
-pub use config::{KernelConfig, KernelConfigError};
+pub use config::{ActivationFn, KernelConfig, KernelConfigError, MergeSimilarConfig};
 pub use growth::{compute_scores, grow, max_activation, should_grow_direct};
 pub use query::{best_match, predict};
 pub use stm::Stm;
@@ -34,5 +35,8 @@ pub use unit::KernelUnit;
 // Store backends
 pub use store::{DefaultKernelStore, KernelStore};
 
-// Convenience wrapper — useful for standalone and tests
-pub use graph::{DefaultKernelGraph, KernelGraph, KernelTickReport};
+// Convenience wrapper
+pub use graph::{DefaultKernelGraph, KernelGraph, KernelTickParams, KernelTickReport};
+
+// Modality adapter
+pub use modality::ConfiguredModality;

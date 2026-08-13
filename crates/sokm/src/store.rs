@@ -2,6 +2,12 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 /// Abstract edge storage. Keys are canonicalized as (min(a,b), max(a,b)).
+///
+/// # Note on key type
+///
+/// The trait is generic over `K`, but `KernelGraph` requires `K = usize`.
+/// Implementations with other key types (e.g. `u32`, `u64`) are valid but
+/// cannot be used directly with `KernelGraph`.
 pub trait EdgeStore<K: Copy + Eq + Hash> {
     /// Get weight of edge (a, b). Returns 0.0 if edge does not exist.
     fn get_weight(&self, a: K, b: K) -> f64;
@@ -34,14 +40,11 @@ pub(crate) fn canonical<K: Copy + Ord>(a: K, b: K) -> (K, K) {
 }
 
 /// HashMap-backed reference implementation; suitable for tests and small graphs.
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(bound(
-        serialize = "K: serde::Serialize + Eq + std::hash::Hash",
-        deserialize = "K: serde::Deserialize<'de> + Eq + std::hash::Hash + Copy + Ord"
-    ))
-)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "K: serde::Serialize + Eq + std::hash::Hash",
+    deserialize = "K: serde::Deserialize<'de> + Eq + std::hash::Hash + Copy + Ord"
+))]
 pub struct HashEdgeStore<K> {
     weights: HashMap<(K, K), f64>,
     ticks: HashMap<(K, K), u64>,

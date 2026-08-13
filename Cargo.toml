@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -16,10 +16,10 @@ repository = "https://github.com/geronimo-iia/sokm-core"
 homepage = "https://github.com/geronimo-iia/sokm-core"
 
 [workspace.dependencies]
-sokm = { path = "crates/sokm", version = "0.3.0" }
-sokm-kernel = { path = "crates/sokm-kernel", version = "0.3.0" }
-sokm-emotion = { path = "crates/sokm-emotion", version = "0.3.0" }
-sokm-multimodal = { path = "crates/sokm-multimodal", version = "0.3.0" }
+sokm = { path = "crates/sokm", version = "0.4.0" }
+sokm-kernel = { path = "crates/sokm-kernel", version = "0.4.0" }
+sokm-emotion = { path = "crates/sokm-emotion", version = "0.4.0" }
+sokm-multimodal = { path = "crates/sokm-multimodal", version = "0.4.0" }
 thiserror = { version = "2" }
 sprs = "0.11"
 wide = { version = "1.5" }
@@ -27,3 +27,6 @@ serde = { version = "1", features = ["derive"] }
 rmp-serde = { version = "1" }
 criterion = { version = "0.8", features = ["html_reports"] }
 serde_json = { version = "1" }
+static_assertions = "1.1"
+proptest = { version = "1", default-features = false, features = ["std"] }
+nalgebra = { version = "0.33" }

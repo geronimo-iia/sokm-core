@@ -2,13 +2,16 @@ use crate::unit::KernelUnit;
 
 /// Abstract kernel storage backend.
 pub trait KernelStore {
+    /// Number of kernels in the store (live + extinct).
     fn len(&self) -> usize;
+    /// True if the store contains no kernels.
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Centroid slice for kernel i: length d.
+    /// Centroid slice for kernel `i`: length `d`. Panics if `i >= len()`.
     fn centroid(&self, i: usize) -> &[f64];
+    /// Sigma (width) parameter for kernel `i`. Panics if `i >= len()`.
     fn sigma(&self, i: usize) -> f64;
     /// Class label for kernel i. None if unlabelled (η = ∅). [Hoya §4.3]
     fn class_opt(&self, i: usize) -> Option<u32>;
@@ -22,7 +25,9 @@ pub trait KernelStore {
         self.class_opt(i).unwrap_or(0)
     }
 
+    /// Activation count for kernel `i`. Panics if `i >= len()`.
     fn excitation(&self, i: usize) -> u64;
+    /// Increment activation count for kernel `i` by one. Panics if `i >= len()`.
     fn incr_excitation(&mut self, i: usize);
 
     /// Logical tick of the last activation of kernel i.
@@ -31,16 +36,35 @@ pub trait KernelStore {
     fn last_activated(&self, i: usize) -> u64;
 
     /// Record that kernel i was activated at `tick`.
+    /// High-water mark — only advances forward. Non-monotonic ticks are silently ignored.
     /// Called by KernelGraph::tick immediately after incr_excitation.
     fn touch(&mut self, i: usize, tick: u64);
 
-    /// Append new kernel.
+    /// Logical tick when kernel `i` was created. Returns 0 for old kernels without birth_tick.
+    fn birth_tick(&self, i: usize) -> u64;
+
+    /// Record the birth tick for kernel `i`. Called once at grow() time.
+    fn set_birth_tick(&mut self, i: usize, tick: u64);
+
+    /// Append a new kernel. New index equals `len()` before the call.
+    /// `class` is `None` for an unlabelled kernel.
     fn push(&mut self, centroid: &[f64], sigma: f64, class: Option<u32>);
 
     /// Index of kernel with globally lowest excitation. Returns None if empty.
     /// NOTE: scans ALL kernels — not the STM-local subset. Do NOT use inside
     /// Stm::update (which evicts the min-excitation kernel within STM indices only).
     fn min_excitation_idx(&self) -> Option<usize>;
+
+    /// Overwrite centroid of kernel `i`. Direct write — no ordering constraints enforced. Panics if `i >= len()`.
+    fn set_centroid(&mut self, i: usize, centroid: &[f64]);
+    /// Overwrite sigma for kernel `i`. Direct write — no ordering constraints enforced. Panics if `i >= len()`.
+    fn set_sigma(&mut self, i: usize, sigma: f64);
+    /// Overwrite excitation counter for kernel `i`. Direct write — no ordering constraints enforced. Panics if `i >= len()`.
+    fn set_excitation(&mut self, i: usize, excitation: u64);
+    /// Internal — used only by `KernelGraph::merge_kernels` (and snapshot-restore if added).
+    /// Bypasses the high-water-mark enforced by `touch`. Do not call from outside `sokm-kernel`.
+    #[doc(hidden)]
+    fn set_last_activated(&mut self, i: usize, tick: u64);
 
     /// Mark kernel i as extinct. Skipped in all activation and growth computations.
     /// [Hoya pp. 80–99, Rule 3]
@@ -57,8 +81,7 @@ pub trait KernelStore {
 }
 
 /// Default backend — wraps `Vec<KernelUnit>`.
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct DefaultKernelStore {
     kernels: Vec<KernelUnit>,
 }
@@ -117,6 +140,27 @@ impl KernelStore for DefaultKernelStore {
         self.kernels[i].last_activated
     }
     fn touch(&mut self, i: usize, tick: u64) {
+        if tick > self.kernels[i].last_activated {
+            self.kernels[i].last_activated = tick;
+        }
+    }
+    fn birth_tick(&self, i: usize) -> u64 {
+        self.kernels[i].birth_tick
+    }
+    fn set_birth_tick(&mut self, i: usize, tick: u64) {
+        self.kernels[i].birth_tick = tick;
+    }
+    fn set_centroid(&mut self, i: usize, centroid: &[f64]) {
+        self.kernels[i].centroid.clear();
+        self.kernels[i].centroid.extend_from_slice(centroid);
+    }
+    fn set_sigma(&mut self, i: usize, sigma: f64) {
+        self.kernels[i].sigma = sigma;
+    }
+    fn set_excitation(&mut self, i: usize, excitation: u64) {
+        self.kernels[i].excitation = excitation;
+    }
+    fn set_last_activated(&mut self, i: usize, tick: u64) {
         self.kernels[i].last_activated = tick;
     }
     fn mark_extinct(&mut self, i: usize) {
@@ -239,7 +283,20 @@ mod tests {
         assert_eq!(store.last_activated(0), 20);
     }
 
-    #[cfg(feature = "serde")]
+    #[test]
+    fn touch_does_not_decrease_last_activated() {
+        // High-water mark: a backward tick must be silently ignored.
+        let mut store = DefaultKernelStore::new();
+        store.push(&[0.0], 1.0, Some(0));
+        store.touch(0, 10);
+        store.touch(0, 5); // backward — must not overwrite
+        assert_eq!(
+            store.last_activated(0),
+            10,
+            "touch() must not decrease last_activated: high-water mark invariant"
+        );
+    }
+
     #[test]
     fn default_store_msgpack_roundtrip() {
         let mut store = DefaultKernelStore::new();
@@ -391,5 +448,37 @@ mod tests {
     fn set_class_oob_panics() {
         let mut store = DefaultKernelStore::new();
         store.set_class(0, 1); // OOB — should panic
+    }
+
+    #[test]
+    fn set_centroid_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0, 2.0], 0.5, Some(0));
+        store.set_centroid(0, &[9.9, 8.8]);
+        assert_eq!(store.centroid(0), &[9.9, 8.8]);
+    }
+
+    #[test]
+    fn set_sigma_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_sigma(0, std::f64::consts::PI);
+        assert!((store.sigma(0) - std::f64::consts::PI).abs() < 1e-10);
+    }
+
+    #[test]
+    fn set_excitation_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_excitation(0, 42);
+        assert_eq!(store.excitation(0), 42);
+    }
+
+    #[test]
+    fn set_last_activated_updates_value() {
+        let mut store = DefaultKernelStore::new();
+        store.push(&[1.0], 0.5, Some(0));
+        store.set_last_activated(0, 99);
+        assert_eq!(store.last_activated(0), 99);
     }
 }

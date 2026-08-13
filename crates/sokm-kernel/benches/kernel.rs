@@ -7,8 +7,8 @@ use sokm_kernel::KernelStore;
 use sokm_kernel::activation::batch_gaussian_simd;
 use sokm_kernel::activation::{compact, gaussian};
 use sokm_kernel::config::KernelConfig;
-use sokm_kernel::graph::KernelGraph;
-use sokm_kernel::growth::should_grow_direct;
+use sokm_kernel::graph::{KernelGraph, KernelTickParams};
+use sokm_kernel::growth::{compute_scores, should_grow_direct};
 use sokm_kernel::store::DefaultKernelStore;
 use std::hint::black_box;
 
@@ -21,10 +21,12 @@ fn make_graph(n: usize, d: usize, edges_per_node: usize) -> KernelGraph<SparseEd
         g.tick(
             &x,
             Some(0),
-            i as u64,
-            &sokm_cfg,
-            &kernel_cfg,
-            DecayMode::Apply,
+            &KernelTickParams {
+                current_tick: i as u64,
+                sokm_cfg: &sokm_cfg,
+                kernel_cfg: &kernel_cfg,
+                decay: DecayMode::Apply,
+            },
         );
     }
     for i in 0..n {
@@ -104,7 +106,18 @@ fn bench_kernel_graph_tick_parametric(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new("n_16d", n), |b| {
             b.iter_batched(
                 || make_graph(n, 16, 4),
-                |mut g| g.tick(&x, Some(0), 9999, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+                |mut g| {
+                    g.tick(
+                        &x,
+                        Some(0),
+                        &KernelTickParams {
+                            current_tick: 9999,
+                            sokm_cfg: &sokm_cfg,
+                            kernel_cfg: &kernel_cfg,
+                            decay: DecayMode::Apply,
+                        },
+                    )
+                },
                 BatchSize::SmallInput,
             )
         });
@@ -121,7 +134,18 @@ fn bench_kernel_graph_tick_realistic(c: &mut Criterion) {
         group.bench_function(format!("358d/{n}"), |b| {
             b.iter_batched(
                 || make_graph(n, 358, 4),
-                |mut g| g.tick(&x, Some(0), 99999, &sokm_cfg, &kernel_cfg, DecayMode::Apply),
+                |mut g| {
+                    g.tick(
+                        &x,
+                        Some(0),
+                        &KernelTickParams {
+                            current_tick: 99999,
+                            sokm_cfg: &sokm_cfg,
+                            kernel_cfg: &kernel_cfg,
+                            decay: DecayMode::Apply,
+                        },
+                    )
+                },
                 BatchSize::SmallInput,
             )
         });
@@ -164,6 +188,65 @@ fn bench_compute_scores_simd_vs_scalar(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_compute_scores(c: &mut Criterion) {
+    let mut group = c.benchmark_group("compute_scores");
+    for &n in &[100usize, 1_000, 10_000] {
+        for &d in &[64usize, 256, 512] {
+            let store = make_kernels(n, d);
+            let x: Vec<f64> = (0..d).map(|i| i as f64 * 0.001).collect();
+            group.bench_function(format!("{n}x{d}"), |b| {
+                b.iter(|| {
+                    compute_scores(
+                        black_box(&store),
+                        black_box(&x),
+                        &sokm_kernel::KernelConfig::default(),
+                    )
+                })
+            });
+        }
+    }
+    group.finish();
+}
+
+fn bench_kernel_compact(c: &mut Criterion) {
+    let sokm_cfg = SokmConfig::default();
+    // p1_kernel: Some(10) enables extinction — without it compact() is a no-op.
+    let kernel_cfg = KernelConfig {
+        p1_kernel: Some(10),
+        ..KernelConfig::default()
+    };
+    let mut group = c.benchmark_group("kernel_compact");
+    group.sample_size(20);
+    for &n in &[100usize, 1_000, 10_000] {
+        group.bench_function(format!("{n}"), |b| {
+            b.iter_batched(
+                || {
+                    let mut g = make_graph(n, 64, 4);
+                    // Drive extinction: far-away input → kernels score 0 → inactive.
+                    // After p1_kernel=10 ticks of inactivity they go extinct.
+                    let x_far: Vec<f64> = (0..64).map(|i| (i as f64 + 1000.0) * 100.0).collect();
+                    for t in 0..50u64 {
+                        g.tick(
+                            &x_far,
+                            Some(0),
+                            &KernelTickParams {
+                                current_tick: n as u64 + t,
+                                sokm_cfg: &sokm_cfg,
+                                kernel_cfg: &kernel_cfg,
+                                decay: DecayMode::Apply,
+                            },
+                        );
+                    }
+                    g
+                },
+                |mut g| g.compact(),
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
 #[cfg(not(feature = "simd"))]
 criterion_group!(
     benches,
@@ -174,6 +257,8 @@ criterion_group!(
     bench_should_grow_direct_exit,
     bench_kernel_graph_tick_parametric,
     bench_kernel_graph_tick_realistic,
+    bench_compute_scores,
+    bench_kernel_compact,
 );
 
 #[cfg(feature = "simd")]
@@ -187,6 +272,8 @@ criterion_group!(
     bench_kernel_graph_tick_parametric,
     bench_kernel_graph_tick_realistic,
     bench_compute_scores_simd_vs_scalar,
+    bench_compute_scores,
+    bench_kernel_compact,
 );
 
 criterion_main!(benches);
