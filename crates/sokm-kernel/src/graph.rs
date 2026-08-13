@@ -536,6 +536,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     /// then returns the map. The caller uses it to reindex external structures.
     ///
     /// `compact()` delegates to this method.
+    #[must_use = "index map must be applied to all stores referencing this graph"]
     pub fn compact_with_map(&mut self) -> Vec<Option<usize>>
     where
         S: Reindex,
@@ -676,6 +677,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     /// returns an identity map `[Some(0), Some(1), ...]`.
     ///
     /// See [`Self::merge_similar`] for the public API that returns only the count.
+    #[must_use = "index map must be applied to all stores referencing this graph"]
     pub fn merge_similar_with_map(
         &mut self,
         threshold: f64,
@@ -756,7 +758,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     where
         S: Reindex,
     {
-        self.maintain_with_map(cfg);
+        let _ = self.maintain_with_map(cfg);
     }
 
     /// Like [`Self::maintain`], but returns the composed old→new index map.
@@ -771,6 +773,7 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
     ///
     /// Returns an empty vec when `cfg.merge_similar` is `None` (no structural change).
     /// Required by `Modality::maintain` in B29.
+    #[must_use = "index map must be applied to all stores referencing this graph"]
     pub fn maintain_with_map(&mut self, cfg: &KernelConfig) -> Vec<Option<usize>>
     where
         S: Reindex,

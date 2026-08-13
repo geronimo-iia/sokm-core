@@ -257,6 +257,7 @@ where
         removed
     }
 
+    #[must_use = "index map must be applied to all stores referencing this graph"]
     pub fn compact_with_map(&mut self) -> Vec<Option<usize>>
     where
         S: Reindex,
