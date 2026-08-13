@@ -68,6 +68,9 @@ impl CrossSokmConfig {
         if self.delta < 0.0 {
             return Err(CrossConfigError::InvalidDelta(self.delta));
         }
+        if self.p1 == Some(0) {
+            return Err(CrossConfigError::InvalidP1);
+        }
         Ok(())
     }
 }
@@ -87,6 +90,8 @@ pub enum CrossConfigError {
     WInitExceedsWMax { w_init: f64, w_max: f64 },
     #[error("delta must be >= 0.0, got {0}")]
     InvalidDelta(f64),
+    #[error("p1 must be > 0 when set (Some(0) prunes every cross edge every tick)")]
+    InvalidP1,
 }
 
 impl Default for CrossSokmConfig {
@@ -135,5 +140,19 @@ mod tests {
             cfg.validate(),
             Err(CrossConfigError::InvalidGamma(_))
         ));
+    }
+
+    #[test]
+    fn cross_p1_zero_is_invalid() {
+        let mut cfg = GestaltConfig::default();
+        cfg.cross.p1 = Some(0);
+        assert!(matches!(cfg.validate(), Err(CrossConfigError::InvalidP1)));
+    }
+
+    #[test]
+    fn cross_p1_nonzero_is_valid() {
+        let mut cfg = GestaltConfig::default();
+        cfg.cross.p1 = Some(100);
+        assert!(cfg.validate().is_ok());
     }
 }
