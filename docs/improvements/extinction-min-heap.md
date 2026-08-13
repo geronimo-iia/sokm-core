@@ -54,7 +54,7 @@ as `prop_scratch` reindexing — clear and rebuild in `compact_with_map()`.
 ## When to implement
 
 The practical trigger is a measured profiling result showing the O(N) extinction scan
-as a top hot path at the target kernel count. The Wave 3 profiling baseline (B14) did not
+as a top hot path at the target kernel count. The profiling baseline did not
 show extinction in the top hot paths at N=10k — `gaussian`, `Vec::from_iter`, and
 `HashMap::rehash` dominated.
 

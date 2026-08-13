@@ -184,7 +184,7 @@ simpler and sufficient.
 - NUMA awareness: on multi-socket machines, mmap'd files are allocated on the
   NUMA node that first faults the page. Pin the loading thread to the correct
   node before the first access.
-- This improvement is tracked in `sota-online-kernel-methods.md` under the
-  budget maintenance discussion and in `sota-tensor-product-representations.md`
+- This improvement is tracked in `docs/improvements/simd-kernel-search.md` under the
+  budget maintenance discussion and in `docs/theory.md`
   under the SVD compression path, both of which assume a flat binary
   representation of the kernel and edge stores.

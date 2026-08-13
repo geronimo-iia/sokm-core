@@ -21,13 +21,13 @@ all B exact scores. There is room to short-circuit.
 
 ## What already exists
 
-`ActivationFn::Compact` (B15) eliminates the `exp()` call per kernel by switching to a
+`ActivationFn::Compact` eliminates the `exp()` call per kernel by switching to a
 polynomial activation function. This is the correct first response to the Gaussian
 bottleneck — it removes the transcendental function without approximation error or
 architectural complexity. Use `Compact` before considering anything in this document.
 
 The `simd` feature in `sokm-kernel` batches Gaussian scoring via `batch_gaussian_simd`.
-Wave 3 profiling showed LLVM already auto-vectorises the scalar Gaussian loop at `-O3` —
+Profiling showed LLVM already auto-vectorises the scalar Gaussian loop at `-O3` —
 the explicit SIMD feature regressed `gestalt_tick` by 10–23% due to codegen disruption.
 The `simd` feature is not recommended for production use.
 
@@ -86,7 +86,7 @@ structures.
 ## When to implement
 
 Stage 1 (early-exit): when profiling at target scale shows the novelty check scan as a
-measured hot path. Re-run the Wave 3 bench baseline (`cargo bench`) at B ≥ 5000 kernels
+measured hot path. Re-run the bench baseline (`cargo bench`) at B ≥ 5000 kernels
 before implementing.
 
 Stage 2 (approximate filter): only after Stage 1 is confirmed insufficient, inputs are
