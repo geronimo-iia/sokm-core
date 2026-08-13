@@ -54,8 +54,8 @@ const N_EPOCHS: usize = 5;
 
 struct Dataset {
     image_embs: Vec<Vec<f32>>,
-    text_embs:  Vec<Vec<f32>>,
-    labels:     Vec<u32>,
+    text_embs: Vec<Vec<f32>>,
+    labels: Vec<u32>,
 }
 
 fn load_bin(path: &Path) -> Result<Dataset, String> {
@@ -82,7 +82,8 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
         let mut buf = vec![0u8; dim * 4];
         for _ in 0..n {
             r.read_exact(&mut buf).map_err(|e| e.to_string())?;
-            let row: Vec<f32> = buf.chunks_exact(4)
+            let row: Vec<f32> = buf
+                .chunks_exact(4)
                 .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
                 .collect();
             out.push(row);
@@ -91,15 +92,20 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
     };
 
     let image_embs = read_matrix(&mut r)?;
-    let text_embs  = read_matrix(&mut r)?;
+    let text_embs = read_matrix(&mut r)?;
 
     let mut lbuf = vec![0u8; n * 4];
     r.read_exact(&mut lbuf).map_err(|e| e.to_string())?;
-    let labels: Vec<u32> = lbuf.chunks_exact(4)
+    let labels: Vec<u32> = lbuf
+        .chunks_exact(4)
         .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
         .collect();
 
-    Ok(Dataset { image_embs, text_embs, labels })
+    Ok(Dataset {
+        image_embs,
+        text_embs,
+        labels,
+    })
 }
 
 // ─── Network ──────────────────────────────────────────────────────────────────
@@ -143,12 +149,24 @@ fn train(
     let mut t = 0u64;
     for _epoch in 0..N_EPOCHS {
         for &i in indices {
-            let img = ds.image_embs[i].iter().map(|&v| v as f64).collect::<Vec<_>>();
-            let txt = ds.text_embs[i].iter().map(|&v| v as f64).collect::<Vec<_>>();
+            let img = ds.image_embs[i]
+                .iter()
+                .map(|&v| v as f64)
+                .collect::<Vec<_>>();
+            let txt = ds.text_embs[i]
+                .iter()
+                .map(|&v| v as f64)
+                .collect::<Vec<_>>();
             let cls = ds.labels[i];
             let inputs = [
-                ModalInput { class: Some(cls), event_time: t },
-                ModalInput { class: Some(cls), event_time: t },
+                ModalInput {
+                    class: Some(cls),
+                    event_time: t,
+                },
+                ModalInput {
+                    class: Some(cls),
+                    event_time: t,
+                },
             ];
             let report = net.tick(&[&img, &txt], &inputs);
             for (mi, mr) in report.modalities.iter().enumerate() {
@@ -165,7 +183,13 @@ fn train(
 
 // ─── Evaluation ───────────────────────────────────────────────────────────────
 
-struct Metrics { r1: f64, r5: f64, r10: f64, med_r: f64, mrr: f64 }
+struct Metrics {
+    r1: f64,
+    r5: f64,
+    r10: f64,
+    med_r: f64,
+    mrr: f64,
+}
 
 fn evaluate(
     net: &ModalNetwork,
@@ -178,7 +202,11 @@ fn evaluate(
 ) -> Metrics {
     let mut ranks: Vec<usize> = Vec::with_capacity(indices.len());
     for &i in indices {
-        let q_f32 = if use_image_as_query { &ds.image_embs[i] } else { &ds.text_embs[i] };
+        let q_f32 = if use_image_as_query {
+            &ds.image_embs[i]
+        } else {
+            &ds.text_embs[i]
+        };
         let q: Vec<f64> = q_f32.iter().map(|&v| v as f64).collect();
         let cls = ds.labels[i];
         let results = net.recall(src, &q, dst);
@@ -199,11 +227,11 @@ fn evaluate(
         (sorted[m - 1] + sorted[m]) as f64 / 2.0
     };
     Metrics {
-        r1:    ranks.iter().filter(|&&r| r <= 1).count()  as f64 / n,
-        r5:    ranks.iter().filter(|&&r| r <= 5).count()  as f64 / n,
-        r10:   ranks.iter().filter(|&&r| r <= 10).count() as f64 / n,
+        r1: ranks.iter().filter(|&&r| r <= 1).count() as f64 / n,
+        r5: ranks.iter().filter(|&&r| r <= 5).count() as f64 / n,
+        r10: ranks.iter().filter(|&&r| r <= 10).count() as f64 / n,
         med_r,
-        mrr:   ranks.iter().map(|&r| 1.0 / r as f64).sum::<f64>() / n,
+        mrr: ranks.iter().map(|&r| 1.0 / r as f64).sum::<f64>() / n,
     }
 }
 
@@ -221,7 +249,10 @@ fn main() {
 
     let ds = match load_bin(path) {
         Ok(d) => d,
-        Err(e) => { eprintln!("load error: {e}"); process::exit(1); }
+        Err(e) => {
+            eprintln!("load error: {e}");
+            process::exit(1);
+        }
     };
 
     let n = ds.labels.len();
@@ -229,12 +260,14 @@ fn main() {
     let n_classes = ds.labels.iter().copied().max().unwrap_or(0) + 1;
 
     println!("MS-COCO Cross-Modal Retrieval Benchmark");
-    println!("  {n} pairs  {n_train} train  {} test  {n_classes} classes  D={DIM}",
-             n - n_train);
+    println!(
+        "  {n} pairs  {n_train} train  {} test  {n_classes} classes  D={DIM}",
+        n - n_train
+    );
     println!("  embeddings: CLIP ViT-B/32  L2-normalised");
 
     let train_idx: Vec<usize> = (0..n_train).collect();
-    let test_idx:  Vec<usize> = (n_train..n).collect();
+    let test_idx: Vec<usize> = (n_train..n).collect();
 
     let (mut net, m0, m1) = build_net();
     let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
@@ -258,11 +291,36 @@ fn main() {
 
     println!("\n| Metric | img→txt | txt→img | random (img→txt) |");
     println!("|--------|---------|---------|-----------------|");
-    println!("| R@1    | {:.3}   | {:.3}   | {:.4}           |", fwd.r1,    rev.r1,    1.0 / n_m1);
-    println!("| R@5    | {:.3}   | {:.3}   | {:.4}           |", fwd.r5,    rev.r5,    5.0 / n_m1);
-    println!("| R@10   | {:.3}   | {:.3}   | {:.4}           |", fwd.r10,   rev.r10,  10.0 / n_m1);
-    println!("| MedR   | {:.1}     | {:.1}     | {:.1}             |", fwd.med_r, rev.med_r, n_m1 / 2.0);
-    println!("| MRR    | {:.3}   | {:.3}   | {:.5}          |", fwd.mrr,   rev.mrr,   1.0 / n_m1);
+    println!(
+        "| R@1    | {:.3}   | {:.3}   | {:.4}           |",
+        fwd.r1,
+        rev.r1,
+        1.0 / n_m1
+    );
+    println!(
+        "| R@5    | {:.3}   | {:.3}   | {:.4}           |",
+        fwd.r5,
+        rev.r5,
+        5.0 / n_m1
+    );
+    println!(
+        "| R@10   | {:.3}   | {:.3}   | {:.4}           |",
+        fwd.r10,
+        rev.r10,
+        10.0 / n_m1
+    );
+    println!(
+        "| MedR   | {:.1}     | {:.1}     | {:.1}             |",
+        fwd.med_r,
+        rev.med_r,
+        n_m1 / 2.0
+    );
+    println!(
+        "| MRR    | {:.3}   | {:.3}   | {:.5}          |",
+        fwd.mrr,
+        rev.mrr,
+        1.0 / n_m1
+    );
 
     println!("\nNote: classes are coarse COCO categories (80 classes).");
     println!("Results reflect associative generalisation, not fine-grained retrieval.");
