@@ -50,8 +50,8 @@ impl Rng {
 fn center(modality: usize, class: u32) -> [f64; DIM] {
     let code = ((class * 25).wrapping_add(modality as u32 * 128)) as u8;
     let mut v = [0.0f64; DIM];
-    for d in 0..DIM {
-        v[d] = if (code >> d) & 1 == 1 { 0.8 } else { 0.2 };
+    for (d, val) in v.iter_mut().enumerate().take(DIM) {
+        *val = if (code >> d) & 1 == 1 { 0.8 } else { 0.2 };
     }
     v
 }
