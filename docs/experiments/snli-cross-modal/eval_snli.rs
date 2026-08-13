@@ -262,8 +262,13 @@ fn main() {
     //             Update these values after running: uv run prepare_snli.py --n 1000 --pca 32
     let runs: &[(&str, f64, f64, Option<f64>)] = if dim == 32 {
         &[
-            ("D=32 adaptive σ (vMF-calibrated)", 0.5, 0.10, Some(0.1)),
-            // ^^^ replace sigma_0 and theta_k with the κ hint values from prepare_snli.py
+            // D=32 score diagnostic (snli_embeddings.bin, 1000 pairs):
+            //   sigma=0.50  intra=0.079  inter=0.002  ratio=41
+            //   sigma=0.74  intra=0.202  inter=0.031  ratio=6.5
+            // sigma=0.5 has the best intra/inter separation at D=32.
+            // theta_k=0.04 sits between inter (0.002) and intra (0.079).
+            ("D=32 fixed σ",             0.5, 0.04, None),
+            ("D=32 adaptive σ (α=0.1)", 0.5, 0.04, Some(0.1)),
         ]
     } else {
         &[
