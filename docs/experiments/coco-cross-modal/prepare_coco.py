@@ -1,4 +1,14 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "datasets>=2.14",
+#   "transformers>=4.35",
+#   "torch>=2.0",
+#   "Pillow>=9.0",
+#   "numpy>=1.24",
+# ]
+# ///
 """
 Prepare MS-COCO cross-modal embeddings for eval_coco.rs.
 
@@ -9,8 +19,7 @@ Each image contributes one pair: image embedding + first caption embedding.
 Class label = dominant COCO category id (0-indexed, 0..79).
 
 Usage:
-    pip install -r requirements.txt
-    python prepare_coco.py [--out coco_clip.bin] [--n 5000] [--batch 64]
+    uv run prepare_coco.py [--out coco_clip.bin] [--n 5000] [--batch 64]
 
 Output binary format (little-endian):
     magic:            [u8; 8]  = b"SOKMCOCO"
@@ -62,12 +71,9 @@ def main() -> None:
                         help="CLIP inference batch size")
     args = parser.parse_args()
 
-    try:
-        from datasets import load_dataset
-        from transformers import CLIPModel, CLIPProcessor
-        import torch
-    except ImportError:
-        sys.exit("Run: pip install -r requirements.txt")
+    from datasets import load_dataset
+    from transformers import CLIPModel, CLIPProcessor
+    import torch
 
     print("Loading MS-COCO 2017 validation split …")
     ds = load_dataset("detection-datasets/coco", split="val", trust_remote_code=True)

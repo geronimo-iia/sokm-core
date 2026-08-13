@@ -1,5 +1,0 @@
-datasets>=2.14
-transformers>=4.35
-torch>=2.0
-Pillow>=9.0
-numpy>=1.24

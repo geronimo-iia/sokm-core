@@ -24,11 +24,10 @@ fine-grained instance retrieval.
 
 ```bash
 cd docs/experiments/coco-cross-modal
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python prepare_coco.py --out coco_clip.bin --n 5000
+uv run prepare_coco.py --out coco_clip.bin --n 5000
 ```
 
+`uv` resolves and installs dependencies automatically from the inline script metadata.
 This downloads MS-COCO validation split via HuggingFace datasets (~1 GB on first run,
 cached afterwards), runs CLIP ViT-B/32 inference, and writes `coco_clip.bin` (~20 MB
 for 5000 pairs). GPU is used automatically if available.
@@ -91,7 +90,6 @@ signal.
 
 | File | Description |
 |------|-------------|
-| `prepare_coco.py` | Download MS-COCO, compute CLIP embeddings, write `coco_clip.bin` |
-| `requirements.txt` | Python deps for `prepare_coco.py` |
+| `prepare_coco.py` | Download MS-COCO, compute CLIP embeddings, write `coco_clip.bin` — run with `uv run prepare_coco.py` |
 | `eval_coco.rs` | Rust evaluation — copy to `crates/sokm-multimodal/examples/` to run via cargo |
 | `coco_clip.bin` | Generated binary — not committed (see `.gitignore`) |

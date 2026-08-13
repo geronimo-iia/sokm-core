@@ -15,10 +15,9 @@ Each experiment is self-contained: one folder, one README, one data prep script,
 ```
 docs/experiments/<name>/
   README.md           — protocol, results, interpretation, how to reproduce
-  prepare_<name>.py   — one-time data prep: download, embed, write .bin
-  requirements.txt    — Python deps for the prep script
+  prepare_<name>.py   — one-time data prep: download, embed, write .bin (run with `uv run`)
   eval_<name>.rs      — Rust evaluation program
   .gitignore          — excludes generated .bin files and model cache
 ```
 
-The `.bin` files are not committed. Run the prep script once to generate them locally.
+The `.bin` files are not committed. Run `uv run prepare_<name>.py` once to generate them locally.
