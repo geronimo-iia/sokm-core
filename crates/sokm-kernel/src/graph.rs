@@ -384,16 +384,14 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
 
         // Adaptive σ update [Hoya §3.4] — EMA toward activation distance.
         // New kernels (grew=true) start at sigma_0; no update on the grow tick.
-        if !grew {
-            if let Some(alpha) = kernel_cfg.sigma_lr {
-                let d = euclidean_dist(x, self.kernels.centroid(activated_kernel));
-                let sigma = self.kernels.sigma(activated_kernel);
-                let new_sigma = (sigma + alpha * (d - sigma)).max(kernel_cfg.sigma_min);
-                self.kernels.set_sigma(activated_kernel, new_sigma);
-                #[cfg(feature = "simd")]
-                if self.cache_valid {
-                    self.sigmas_cache[activated_kernel] = new_sigma;
-                }
+        if !grew && let Some(alpha) = kernel_cfg.sigma_lr {
+            let d = euclidean_dist(x, self.kernels.centroid(activated_kernel));
+            let sigma = self.kernels.sigma(activated_kernel);
+            let new_sigma = (sigma + alpha * (d - sigma)).max(kernel_cfg.sigma_min);
+            self.kernels.set_sigma(activated_kernel, new_sigma);
+            #[cfg(feature = "simd")]
+            if self.cache_valid {
+                self.sigmas_cache[activated_kernel] = new_sigma;
             }
         }
 

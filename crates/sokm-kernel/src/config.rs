@@ -151,10 +151,10 @@ impl KernelConfig {
                 return Err(KernelConfigError::InvalidMergeSimilarWMax(m.w_max));
             }
         }
-        if let Some(alpha) = self.sigma_lr {
-            if alpha <= 0.0 || alpha >= 1.0 {
-                return Err(KernelConfigError::InvalidSigmaLr(alpha));
-            }
+        if let Some(alpha) = self.sigma_lr
+            && (alpha <= 0.0 || alpha >= 1.0)
+        {
+            return Err(KernelConfigError::InvalidSigmaLr(alpha));
         }
         if self.sigma_min < 0.0 {
             return Err(KernelConfigError::InvalidSigmaMin(self.sigma_min));
