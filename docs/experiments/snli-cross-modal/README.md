@@ -82,7 +82,9 @@ well at high dimensionality without prior dimensionality reduction.
 
 ## Results
 
-Run with `sigma_0=0.5, theta_k=0.10`, 1000 pairs, 5 epochs:
+Run with `sigma_0=0.5, theta_k=0.10`, 1000 pairs, 5 epochs. Two runs: fixed σ vs adaptive σ (α=0.1).
+
+### Fixed σ
 
 ```
 premise kernels=129  hypothesis kernels=88  edges p→h=5736  edges h→p=5736
@@ -95,6 +97,26 @@ premise kernels=129  hypothesis kernels=88  edges p→h=5736  edges h→p=5736
 | R@10   | 0.507 | 0.497 | 0.114       |
 | MedR   | 1.0   | 68.0  | 44.0        |
 | MRR    | 0.518 | 0.504 | 0.011       |
+
+### Adaptive σ (α=0.1)
+
+```
+premise kernels=15  hypothesis kernels=4  edges p→h=34  edges h→p=34
+```
+
+| Metric | p→h   | h→p   | random (p→h) |
+|--------|-------|-------|-------------|
+| R@1    | 0.497 | 0.503 | 0.250       |
+| R@5    | 1.000 | 1.000 | 1.000       |
+| R@10   | 1.000 | 1.000 | 1.000       |
+| MedR   | 4.0   | 1.0   | 2.0         |
+| MRR    | 0.623 | 0.603 | 0.250       |
+
+Kernel count dropped from 129/88 to 15/4 — adaptive σ consolidates aggressively.
+R@5=1.000 because all 4 hypothesis kernels fit within the top-5 recall window.
+R@1≈0.50 reflects the class overlap in CLIP space (entailment cos≈0.748,
+contradiction cos≈0.648) — the network finds the right class but cannot
+consistently rank the correct kernel first within a class.
 
 ## Interpretation
 
@@ -109,7 +131,7 @@ scale. The experiment validates the full pipeline (data prep → embedding →
 binary format → Rust eval → metrics) and establishes a concrete baseline.
 
 **What would improve results:**
-- Adaptive per-kernel σ (Hoya §3.4) — tracked as B31, plan at `.claude/plans/2026-08-13-adaptive-sigma-update.md`
+- Adaptive per-kernel σ (Hoya §3.4)
 - PCA projection (D=512 → D=32) before feeding embeddings to SOKM — see below
 - A dataset with tighter intra-class clustering in embedding space
 

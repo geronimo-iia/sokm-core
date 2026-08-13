@@ -102,11 +102,12 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
 
 // ─── Network ──────────────────────────────────────────────────────────────────
 
-fn build_net() -> (ModalNetwork, usize, usize) {
+fn build_net(sigma_lr: Option<f64>) -> (ModalNetwork, usize, usize) {
     let cfg = GestaltConfig {
         kernel: KernelConfig {
             sigma_0: 0.5,
             theta_k: 0.10,
+            sigma_lr,
             ..KernelConfig::default()
         },
         cross: CrossSokmConfig {
@@ -258,58 +259,61 @@ fn main() {
     let train_idx: Vec<usize> = (0..n_train).collect();
     let test_idx: Vec<usize> = (n_train..n).collect();
 
-    let (mut net, m0, m1) = build_net();
-    let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
+    for (label, sigma_lr) in [("fixed σ", None), ("adaptive σ (α=0.1)", Some(0.1))] {
+        println!("\n─── {label} ───");
+        let (mut net, m0, m1) = build_net(sigma_lr);
+        let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
 
-    print!("Training ({N_EPOCHS} epochs) … ");
-    train(&mut net, &ds, &train_idx, &mut kernel_class);
-    println!("done");
+        print!("Training ({N_EPOCHS} epochs) … ");
+        train(&mut net, &ds, &train_idx, &mut kernel_class);
+        println!("done");
 
-    println!(
-        "  premise kernels={}  hypothesis kernels={}  edges p→h={}  edges h→p={}  labelled={}",
-        net.kernel_count(m0),
-        net.kernel_count(m1),
-        net.cross_edge_count(m0, m1),
-        net.cross_edge_count(m1, m0),
-        kernel_class.len(),
-    );
+        println!(
+            "  premise kernels={}  hypothesis kernels={}  edges p→h={}  edges h→p={}  labelled={}",
+            net.kernel_count(m0),
+            net.kernel_count(m1),
+            net.cross_edge_count(m0, m1),
+            net.cross_edge_count(m1, m0),
+            kernel_class.len(),
+        );
 
-    let fwd = evaluate(&net, &ds, &test_idx, &kernel_class, m0, m1, true);
-    let rev = evaluate(&net, &ds, &test_idx, &kernel_class, m1, m0, false);
-    let n_m1 = net.kernel_count(m1).max(1) as f64;
+        let fwd = evaluate(&net, &ds, &test_idx, &kernel_class, m0, m1, true);
+        let rev = evaluate(&net, &ds, &test_idx, &kernel_class, m1, m0, false);
+        let n_m1 = net.kernel_count(m1).max(1) as f64;
 
-    println!("\n| Metric | p→h   | h→p   | random (p→h) |");
-    println!("|--------|-------|-------|-------------|");
-    println!(
-        "| R@1    | {:.3} | {:.3} | {:.4}       |",
-        fwd.r1,
-        rev.r1,
-        1.0 / n_m1
-    );
-    println!(
-        "| R@5    | {:.3} | {:.3} | {:.4}       |",
-        fwd.r5,
-        rev.r5,
-        5.0 / n_m1
-    );
-    println!(
-        "| R@10   | {:.3} | {:.3} | {:.4}       |",
-        fwd.r10,
-        rev.r10,
-        10.0 / n_m1
-    );
-    println!(
-        "| MedR   | {:.1}   | {:.1}   | {:.1}         |",
-        fwd.med_r,
-        rev.med_r,
-        n_m1 / 2.0
-    );
-    println!(
-        "| MRR    | {:.3} | {:.3} | {:.5}      |",
-        fwd.mrr,
-        rev.mrr,
-        1.0 / n_m1
-    );
+        println!("\n| Metric | p→h   | h→p   | random (p→h) |");
+        println!("|--------|-------|-------|-------------|");
+        println!(
+            "| R@1    | {:.3} | {:.3} | {:.4}       |",
+            fwd.r1,
+            rev.r1,
+            1.0 / n_m1
+        );
+        println!(
+            "| R@5    | {:.3} | {:.3} | {:.4}       |",
+            fwd.r5,
+            rev.r5,
+            5.0 / n_m1
+        );
+        println!(
+            "| R@10   | {:.3} | {:.3} | {:.4}       |",
+            fwd.r10,
+            rev.r10,
+            10.0 / n_m1
+        );
+        println!(
+            "| MedR   | {:.1}   | {:.1}   | {:.1}         |",
+            fwd.med_r,
+            rev.med_r,
+            n_m1 / 2.0
+        );
+        println!(
+            "| MRR    | {:.3} | {:.3} | {:.5}      |",
+            fwd.mrr,
+            rev.mrr,
+            1.0 / n_m1
+        );
+    }
 
     println!("\nNote: 2 coarse classes (entailment / contradiction).");
     println!("Results reflect associative generalisation within semantic relation type.");
