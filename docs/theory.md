@@ -245,12 +245,21 @@ parameter κ of your data rather than tuning by hand:
 sigma_0 = sqrt(2 / κ)
 ```
 
-Estimate κ by fitting a vMF to a representative sample of each class. For CLIP
-text embeddings, κ is typically in the range 10–50 depending on the task, giving
-`sigma_0 ≈ 0.2–0.45`. Enable adaptive σ (`sigma_lr: Some(α)`) so kernels
-self-calibrate from this starting point.
+Estimate κ by fitting a vMF to a representative sample of each class using the ML
+estimator (Banerjee et al. 2005, Eq 7):
 
-For intrinsic dimensionality estimation before choosing a projection target D,
+```
+r̄ = ‖ mean(xᵢ) ‖          (mean resultant length, per class)
+κ̂ = r̄(D − r̄²) / (1 − r̄²)
+```
+
+The κ hint is a starting point, not a prescription. Verify with a score diagnostic
+(measure intra/inter kernel score ratio across candidate σ values) and choose the σ
+that maximises the ratio. On SNLI with CLIP ViT-B/32 at D=32, κ̂ ≈ 3.6 suggests
+`sigma_0 ≈ 0.74`, but `sigma_0 = 0.5` has a 41× intra/inter ratio vs 6.5× at 0.74.
+
+Enable adaptive σ (`sigma_lr: Some(α)`) so kernels self-calibrate from this starting
+point. For intrinsic dimensionality estimation before choosing a projection target D,
 use TwoNN (Facco et al. 2017) or Fisher separability (Albergante et al. 2019).
 For CLIP embeddings the intrinsic dimension is typically 20–50, not 512.
 
@@ -317,17 +326,34 @@ Re-normalisation after step 3 is essential: PCA projects onto a flat subspace,
 moving points off the sphere. Re-normalising maps them back. Skipping this step
 makes the vMF connection invalid and the σ calibration wrong.
 
-**Empirical data point (SNLI, CLIP ViT-B/32, D=512):**
+**Empirical data (SNLI, CLIP ViT-B/32, 1000 pairs):**
+
+D=512 (raw embeddings):
 
 ```
 Same-pair cosine:  mean=0.698  std=0.161
 Cross-pair cosine: mean=0.561  std=0.129
-Best σ separation: sigma=0.5 → intra_score=0.170, inter_score=0.048, ratio=3.55
+
+sigma   intra   inter   ratio
+0.5     0.170   0.048    3.6    ← best usable separation at D=512
+1.0     0.574   0.429    1.3
 ```
 
-At D=512 with fixed σ, the network grew 129–207 kernels for 2 classes. The
-concentration of distances is the primary cause — not config tuning. See
-`docs/experiments/snli-cross-modal/README.md` for full results.
+D=32 (PCA-projected, re-normalised, joint fit):
+
+```
+vMF κ̂ per class: entailment=3.65 (r̄=0.113), contradiction=3.47 (r̄=0.107)
+→ sigma_0 hint = sqrt(2/3.56) ≈ 0.74
+
+sigma   intra   inter   ratio
+0.50    0.079   0.002    41     ← best separation (beats κ hint)
+0.74    0.202   0.031     6.5   (κ hint value — suboptimal)
+```
+
+At D=512 with fixed σ, the network grew 129 kernels for 2 classes. With adaptive σ
+(B31), kernel count dropped to 15. At D=32 with adaptive σ, kernel count is 14 —
+comparable to D=512. See `docs/experiments/snli-cross-modal/README.md` and
+`docs/experiments/snli-cross-modal/calibration.md` for full results and methodology.
 
 ### Caveats
 
@@ -342,10 +368,14 @@ concentration of distances is the primary cause — not config tuning. See
    per class — but the single-κ calibration will underestimate the required
    kernel count.
 
-3. **Adaptive σ does not fix concentration.** B31 (`sigma_lr`) allows kernels
-   to self-calibrate κ from activations. It reduces over-segmentation but does
-   not restore the geometric separability lost to concentration. Dimensionality
-   reduction remains the correct prerequisite for D > 64.
+3. **Adaptive σ reduces over-segmentation but does not guarantee improved retrieval.**
+   B31 (`sigma_lr`) allows kernels to self-calibrate κ from activations. On SNLI,
+   adaptive σ reduced kernel count 8–22× at both D=512 and D=32. However, MRR did
+   not improve with PCA (D=512 adaptive σ: MRR=0.623, D=32 adaptive σ: MRR=0.569).
+   The ceiling is the class overlap in the encoder space, not dimensionality.
+   Dimensionality reduction is still the correct prerequisite for D > 64 to restore
+   tractable geometry — but it cannot recover separability that the encoder did not
+   preserve.
 
 4. **Intrinsic dimension estimation is approximate.** TwoNN and Fisher
    separability give estimates, not exact values. Use them to choose a
