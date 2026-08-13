@@ -22,9 +22,9 @@ modes motivated this feature:
 2. Taxonomy was fixed at authoring time — no API to register new classes, look up a name→id
    reverse mapping, or query "what integer should I use for a new concept?"
 
-The improvement doc `sokm-rs/docs/improvements/2026-07-29-class-taxonomy-management.md` proposed
-an LLM-managed registry. Bringing the core types into `sokm-core` enables the full stack
-(`sokm-store` SQLite, `sokm-mcp` tools, agent taxonomy loop) to build on a stable foundation.
+An LLM-managed registry was proposed for the upper stack. Bringing the core types into
+`sokm-core` enables the full stack (`sokm-store`, `sokm-mcp` tools, agent taxonomy loop)
+to build on a stable foundation.
 
 ## Core insight: modality as namespace, classes as global
 

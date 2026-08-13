@@ -8,7 +8,7 @@
 `compute_scores(store, x, cfg)` allocated a new `Vec<f64>` on every call. `tick()` calls it
 once per tick. At high kernel counts the allocation dominates per-tick overhead.
 
-Profiling (B14 baseline): allocation visible but not the primary bottleneck at typical counts.
+Profiling showed the allocation visible but not the primary bottleneck at typical counts.
 Identified as a clean win — zero semantic change, straightforward to fix.
 
 ## Decision

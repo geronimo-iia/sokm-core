@@ -5,7 +5,7 @@
 
 ## Context
 
-`cross_propagate_soft` called `targets(src)` on every tick. Before B17, `targets()` returned
+`cross_propagate_soft` called `targets(src)` on every tick. Previously, `targets()` returned
 `Vec<(usize, f64)>` — a new allocation per call. Profiling showed `Vec::from_iter` accounting
 for 49% of sample time in `cross_propagate_soft` at 10k edges.
 

@@ -30,7 +30,7 @@ discipline; `ModalNetwork` makes it explicit.
 
 **Timestamp anchored to `src`.** Cross-edge strengthen and `prune_inactive` use
 `inputs[src].event_time`. In the synchronous case all modalities share the same event time, so
-this is a no-op distinction. In the async/agent case (Step 3) each modality ticks on its own
+this is a no-op distinction. In the async/agent case each modality ticks on its own
 clock; the edge is driven by the src modality's clock, and dst's event time is intentionally not
 used. This is documented in a comment at the strengthen call site. A future async extension may
 revisit this if bidirectional temporal binding is required.
@@ -55,7 +55,7 @@ reconstructing a network via `ModalNetworkBuilder` need to enumerate registered 
   `NetworkTickReport`.
 - No new crate deps — `sokm` and `sokm-kernel` already in `Cargo.toml`.
 - `GestaltKernelGraph` remains unchanged; both types coexist in `sokm-multimodal`.
-- Step 3 of the roadmap (async binding, `ModalActivationState`, window W) depends on this type.
+- An async binding extension (temporal window W) depends on this type.
 
 ## `ModalNetworkBuilder::build()` returns `Result`
 

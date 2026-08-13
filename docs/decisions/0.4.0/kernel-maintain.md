@@ -10,8 +10,8 @@
 O(n) and O(n²) respectively — they must be called explicitly between ticks, not implicitly
 during ingestion.
 
-Before B28, callers had to sequence `compact()` then `merge_similar()` manually and had no
-composable way to get the composed index map needed for cross-edge reindexing (B29).
+Before this change, callers had to sequence `compact()` then `merge_similar()` manually and had no
+composable way to get the composed index map needed for cross-edge reindexing.
 
 ## Decision
 
@@ -55,4 +55,4 @@ already clean after M2, so a second `compact_with_map` returns an identity map, 
 - `tick()` is unchanged.
 - Scheduling is the caller's responsibility (e.g. every N ticks, after training phase,
   before checkpointing).
-- `maintain_with_map` is the primitive required by `Modality::maintain` (B29).
+- `maintain_with_map` is the primitive required by `Modality::maintain`.

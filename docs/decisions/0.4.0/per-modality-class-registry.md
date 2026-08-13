@@ -13,7 +13,7 @@ pub classes: ClassRegistry,
 
 Class IDs are assigned per-modality in practice — "class 1" in an audio modality means
 something entirely different from "class 1" in a semantic modality. A global registry
-conflates these namespaces. `ClassAlignment` (B21) maps
+conflates these namespaces. `ClassAlignment` maps
 `(modal_idx, class_id) → (modal_idx, class_id)` — this requires per-modality namespaces
 to be meaningful.
 
@@ -49,4 +49,4 @@ same contract as `describe_activation` for unknown modality indices.
 - Serde format: `classes` shape changes from map to array — no fixtures or deserialization
   call sites existed at time of change; format break has zero impact.
 - `describe_class` removed from public API.
-- `ClassAlignment` (B21) can map across per-modality namespaces without ambiguity.
+- `ClassAlignment` can map across per-modality namespaces without ambiguity.

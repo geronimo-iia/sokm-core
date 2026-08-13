@@ -6,9 +6,9 @@
 
 ## Context
 
-The 2026-08-12 code review (finding N1) flagged that public config structs lack
+A code review flagged that public config structs lack
 `#[non_exhaustive]`. The attribute was trialled on a feature branch
-(`wave-4b/r01-remove-non-exhaustive`) and abandoned after it forced ~25 construction sites
+and abandoned after it forced ~25 construction sites
 across the workspace to adopt a mutation pattern that degraded readability with no
 benefit at the current stage of the project.
 

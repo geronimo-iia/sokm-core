@@ -16,7 +16,7 @@ importance, where importance is its weight in the representer theorem — for a 
 the sum of incident edge weights. A kernel with strong cross-modal connections is structurally
 more important than an isolated kernel regardless of recency.
 
-B23 confirmed this scenario is real: training on 10 classes grew ~6-7 kernels per class, with
+The cross-modal retrieval benchmark confirmed this scenario is real: training on 10 classes grew ~6-7 kernels per class, with
 varying structural centrality. Age-only extinction cannot distinguish hub kernels from peripheral
 ones.
 
