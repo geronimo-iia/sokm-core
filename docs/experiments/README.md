@@ -8,7 +8,6 @@ Each experiment is self-contained: one folder, one README, one data prep script,
 
 | Experiment | Dataset | What it measures |
 |------------|---------|-----------------|
-| [coco-cross-modal](coco-cross-modal/) | MS-COCO (image + caption, 80 classes) | Cross-modal retrieval R@K, MedR, MRR at D=512 with CLIP embeddings |
 | [snli-cross-modal](snli-cross-modal/) | SNLI (premise + hypothesis, 2 classes) | Cross-modal retrieval R@K, MedR, MRR at D=512 with CLIP text embeddings |
 
 ## How experiments are structured
