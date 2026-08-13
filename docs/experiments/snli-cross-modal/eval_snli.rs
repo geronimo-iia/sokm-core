@@ -16,16 +16,15 @@
 //!     docs/experiments/snli-cross-modal/snli_embeddings.bin
 //! ```
 //!
-//! # Config rationale (D=512, L2-normalised CLIP text embeddings)
+//! # Config (D=512, L2-normalised CLIP text embeddings)
 //!
-//! CLIP text embeddings are L2-normalised unit vectors. Entailment pairs have
-//! high cosine similarity (≈ 0.7–0.9); contradiction pairs are more distant
-//! (≈ 0.2–0.5). For unit vectors: ‖x - c‖² = 2(1 - cos(x,c)).
+//! The capacity curve in `docs/theory.md` §2 applies to D=8 only. At D=512,
+//! pairwise distances concentrate and no theory-guided starting point exists
+//! for `sigma_0` / `theta_k`. Values below are empirically derived.
 //!
-//! Target: inter-class score < theta_k < intra-class score.
-//! With sigma_0=1.2, theta_k=0.55:
-//!   intra (cos≈0.8): exp(-0.4/1.44) ≈ 0.76 > 0.55 → activates existing kernel ✓
-//!   inter (cos≈0.3): exp(-1.4/1.44) ≈ 0.38 < 0.55 → novelty gate fires ✓
+//! Primary diagnostic: kernel count after training. If premise or hypothesis
+//! kernels >> n_classes, raise `theta_k`. If cross-edge count is zero, lower
+//! `theta_k` or increase `N_EPOCHS`.
 
 use std::collections::HashMap;
 use std::env;
@@ -106,8 +105,8 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
 fn build_net() -> (ModalNetwork, usize, usize) {
     let cfg = GestaltConfig {
         kernel: KernelConfig {
-            sigma_0: 1.2,
-            theta_k: 0.55,
+            sigma_0: 1.5,
+            theta_k: 0.85,
             ..KernelConfig::default()
         },
         cross: CrossSokmConfig {
