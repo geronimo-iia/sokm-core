@@ -382,6 +382,21 @@ impl<S: EdgeStore<usize>, K: KernelStore> KernelGraph<S, K> {
         // Record activation tick for Rule 3 extinction check. [Hoya pp. 80–99]
         self.kernels.touch(activated_kernel, current_tick);
 
+        // Adaptive σ update [Hoya §3.4] — EMA toward activation distance.
+        // New kernels (grew=true) start at sigma_0; no update on the grow tick.
+        if !grew {
+            if let Some(alpha) = kernel_cfg.sigma_lr {
+                let d = euclidean_dist(x, self.kernels.centroid(activated_kernel));
+                let sigma = self.kernels.sigma(activated_kernel);
+                let new_sigma = (sigma + alpha * (d - sigma)).max(kernel_cfg.sigma_min);
+                self.kernels.set_sigma(activated_kernel, new_sigma);
+                #[cfg(feature = "simd")]
+                if self.cache_valid {
+                    self.sigmas_cache[activated_kernel] = new_sigma;
+                }
+            }
+        }
+
         // Step 6: update STM
         self.stm.update(activated_kernel, &self.kernels);
 
@@ -2654,5 +2669,140 @@ mod tests {
             "zero-hints compact_with_importance must match compact_with_map"
         );
         assert_eq!(ga.kernel_count(), gb.kernel_count());
+    }
+
+    #[test]
+    fn sigma_adapts_toward_activation_distance() {
+        // sigma_0=1.0, alpha=0.1, input at d=0.5 from centroid.
+        // After 50 ticks: sigma → 0.5*(1 − 0.9^49) + 1.0*0.9^49 ≈ 0.503.
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            sigma_0: 1.0,
+            theta_k: 0.1,
+            ..KernelConfig::default()
+        };
+        let sokm = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Tick 1: grow kernel 0 at [0.0] — sigma update skipped (grew=true)
+        g.tick(&[0.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+        let sigma_initial = g.kernels().sigma(0);
+        assert_eq!(sigma_initial, 1.0, "kernel must start at sigma_0");
+        // Ticks 2–51: activate at d=0.5; gaussian([0.5],[0.0],1.0)=exp(-0.25)≈0.778>=0.1 → no growth
+        for t in 2u64..=51 {
+            g.tick(&[0.5], Some(0), &tp(t, &sokm, &cfg, DecayMode::Apply));
+        }
+        let sigma_final = g.kernels().sigma(0);
+        assert!(
+            sigma_final < sigma_initial,
+            "sigma must decrease toward d=0.5: initial={sigma_initial}, final={sigma_final}"
+        );
+        assert!(
+            (sigma_final - 0.5).abs() < (sigma_initial - 0.5).abs(),
+            "sigma must be closer to d=0.5 than sigma_0: initial_dist={}, final_dist={}",
+            (sigma_initial - 0.5).abs(),
+            (sigma_final - 0.5).abs()
+        );
+    }
+
+    #[test]
+    fn sigma_floor_respected() {
+        // Input exactly at centroid → d=0 → sigma shrinks to 0 without floor.
+        // With sigma_min=0.3, sigma must clamp at 0.3.
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            sigma_0: 1.0,
+            sigma_min: 0.3,
+            theta_k: 0.1,
+            ..KernelConfig::default()
+        };
+        let sokm = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Grow kernel 0 at [0.0]
+        g.tick(&[0.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+        // Feed exactly at centroid 100 times: d=0, formula gives sigma*(1-alpha) each tick
+        // Without floor, sigma_100 = 1.0 * 0.9^100 ≈ 0.0000266; with floor, clamped at 0.3
+        for t in 2u64..=101 {
+            g.tick(&[0.0], Some(0), &tp(t, &sokm, &cfg, DecayMode::Apply));
+        }
+        // Without the floor clamp, sigma_101 = 1.0 * 0.9^100 ≈ 0.0000266 — well below 0.3.
+        // The floor must have been hit and held exactly at sigma_min.
+        assert!(
+            g.kernels().sigma(0) < 0.3 + 1e-9,
+            "sigma must have converged to sigma_min=0.3, got {}",
+            g.kernels().sigma(0)
+        );
+        assert!(
+            g.kernels().sigma(0) >= 0.3,
+            "sigma must not drop below sigma_min=0.3, got {}",
+            g.kernels().sigma(0)
+        );
+    }
+
+    #[test]
+    fn sigma_disabled_by_default() {
+        // Default config has sigma_lr=None — sigma must never change.
+        let cfg = KernelConfig::default(); // sigma_lr=None
+        let sokm = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        g.tick(&[0.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+        let sigma_after_grow = g.kernels().sigma(0);
+        // Activate at a different position several times
+        for t in 2u64..=10 {
+            g.tick(&[0.5], Some(0), &tp(t, &sokm, &cfg, DecayMode::Apply));
+        }
+        assert_eq!(
+            g.kernels().sigma(0),
+            sigma_after_grow,
+            "sigma must not change when sigma_lr is None"
+        );
+    }
+
+    #[test]
+    fn sigma_not_updated_on_grow_tick() {
+        // On the tick where a kernel is grown (grew=true), sigma must stay at sigma_0.
+        // (The update is guarded by !grew.)
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.9), // high alpha — would move sigma immediately if applied
+            sigma_0: 1.0,
+            theta_k: 0.1,
+            ..KernelConfig::default()
+        };
+        let sokm = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Grow a kernel far from any existing kernel
+        let report = g.tick(&[100.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+        assert!(report.grew);
+        assert_eq!(
+            g.kernels().sigma(report.activated_kernel),
+            1.0,
+            "sigma must equal sigma_0 on grow tick — no EMA on grow"
+        );
+    }
+
+    #[cfg(feature = "simd")]
+    #[test]
+    fn sigma_cache_updated_inplace_after_ema() {
+        // After an adaptive σ update, sigmas_cache[i] must equal store.sigma(i).
+        // Verifies the in-place update (Option B from the design) is wired correctly.
+        // NOTE: sigmas_cache is a private field. This test works because it lives inside
+        // mod tests in graph.rs (same file). Do NOT move it to an integration test file.
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            sigma_0: 1.0,
+            theta_k: 0.1,
+            ..KernelConfig::default()
+        };
+        let sokm = SokmConfig::default();
+        let mut g: KernelGraph<HashEdgeStore<usize>> = KernelGraph::new(HashEdgeStore::new(), &cfg);
+        // Tick 1: grow — cache invalidated, cache_valid=false
+        g.tick(&[0.0], Some(0), &tp(1, &sokm, &cfg, DecayMode::Apply));
+        // Tick 2: fill_scores_simd rebuilds cache (cache_valid→true), then sigma update runs
+        // and writes sigmas_cache[0] = new_sigma
+        g.tick(&[0.5], Some(0), &tp(2, &sokm, &cfg, DecayMode::Apply));
+        assert_eq!(
+            g.sigmas_cache[0],
+            g.kernels().sigma(0),
+            "sigmas_cache[0] must equal store sigma after adaptive update"
+        );
     }
 }
