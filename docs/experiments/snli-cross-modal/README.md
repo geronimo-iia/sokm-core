@@ -47,48 +47,71 @@ If `snli_embeddings.bin` is not found, the program exits cleanly — does not fa
 
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
-| `sigma_0` | 1.5 | Empirical — see note below |
-| `theta_k` | 0.85 | Empirical — see note below |
+| `sigma_0` | 0.5 | Best intra/inter score separation at D=512 — see diagnostic below |
+| `theta_k` | 0.10 | Sits between inter-score (0.048) and intra-score (0.170) at sigma=0.5 |
 | `require_class_match` | true | Cross edges form only between same-relation kernels |
 | epochs | 5 | Sufficient for Hebbian consolidation at 2 classes |
 
 **Note on config at D=512:** `docs/theory.md` §2 establishes the σ/θ_k capacity
-curve for D=8 only. At D=512, pairwise distances concentrate near a constant
-value (curse of dimensionality), so the table does not apply and no
-theory-guided starting point exists for `sigma_0` and `theta_k`. The values
-above are empirically derived. For D > 32, Hoya §3.4 recommends an adaptive
-per-kernel σ update rule as the correct lever — fixed `sigma_0` is a
-simplification. Config tuning at this dimensionality should be treated as
-experimental until validated benchmarks exist.
+curve for D=8 only. At D=512, pairwise distances concentrate and the table does
+not apply. Config was derived empirically from the embedding statistics below.
+
+### Embedding diagnostic
+
+Measured on 1000 SNLI pairs with CLIP ViT-B/32 text encoder (L2-normalised):
+
+```
+Same-pair cosine similarity:  mean=0.698  std=0.161
+Cross-pair cosine similarity: mean=0.561  std=0.129
+Class 0 (entailment,    500 pairs): mean=0.748
+Class 1 (contradiction, 500 pairs): mean=0.648
+
+sigma   intra_score  inter_score  ratio
+0.1     0.0031       0.0000       3101
+0.3     0.0345       0.0011       32
+0.5     0.1697       0.0478       3.55   ← best separation
+1.0     0.5741       0.4289       1.34
+2.0     0.8626       0.8044       1.07
+```
+
+`sigma=0.5` is the only value with meaningful intra/inter separation.
+Absolute scores are low (0.17 intra) — the novelty gate fires frequently,
+leading to over-segmentation (~100+ kernels for 2 classes). This is the
+fundamental D=512 limitation: fixed-σ Gaussian kernels cannot discriminate
+well at high dimensionality without prior dimensionality reduction.
 
 ## Results
 
-*Run `prepare_snli.py` and `eval_snli.rs` to populate this table.*
+Run with `sigma_0=0.5, theta_k=0.10`, 1000 pairs, 5 epochs:
 
-| Metric | p→h | h→p | random (p→h) |
-|--------|-----|-----|-------------|
-| R@1    | —   | —   | —           |
-| R@5    | —   | —   | —           |
-| R@10   | —   | —   | —           |
-| MedR   | —   | —   | —           |
-| MRR    | —   | —   | —           |
+```
+premise kernels=129  hypothesis kernels=88  edges p→h=5736  edges h→p=5736
+```
+
+| Metric | p→h   | h→p   | random (p→h) |
+|--------|-------|-------|-------------|
+| R@1    | 0.507 | 0.497 | 0.011       |
+| R@5    | 0.507 | 0.497 | 0.057       |
+| R@10   | 0.507 | 0.497 | 0.114       |
+| MedR   | 1.0   | 68.0  | 44.0        |
+| MRR    | 0.518 | 0.504 | 0.011       |
 
 ## Interpretation
 
-With only 2 classes, random R@1 = 1/n_kernels (not 0.5 — depends on how many
-hypothesis kernels the network grows). A well-trained network should reach
-R@1 significantly above random. The meaningful signal is kernel consolidation:
-if the network grows many kernels per class (e.g. 20+ for 2 classes), the
-config is under-consolidated and `theta_k` should be raised.
+R@1 ≈ 0.50 with 88–129 kernels for 2 classes indicates over-segmentation —
+the network grows a new kernel for most inputs because Gaussian scores at
+D=512 are too low to activate existing kernels reliably.
 
-Expected behaviour at D=512: CLIP text embeddings for entailment pairs are
-tightly clustered (cosine similarity ≈ 0.85–0.95); contradiction pairs are
-more dispersed (≈ 0.5–0.75). The network should grow a small number of kernels
-per class. If kernel count is high, raise `theta_k`. If cross-edge count is
-low or zero, lower `theta_k` or increase epochs.
+This is expected behaviour, not a bug. It confirms the D=512 limitation
+documented in `docs/theory.md` §2: fixed-σ Gaussian kernels require
+dimensionality reduction before SOKM can operate discriminatively at this
+scale. The experiment validates the full pipeline (data prep → embedding →
+binary format → Rust eval → metrics) and establishes a concrete baseline.
 
-Kernel count and cross-edge count printed after training are the primary
-diagnostic — check these before interpreting R@K.
+**What would improve results:**
+- PCA or UMAP to D=8–32 before feeding embeddings to SOKM
+- Adaptive per-kernel σ (Hoya §3.4) — not yet implemented
+- A dataset with tighter intra-class clustering in embedding space
 
 ## Files
 

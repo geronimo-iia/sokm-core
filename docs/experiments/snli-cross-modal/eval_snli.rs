@@ -105,8 +105,8 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
 fn build_net() -> (ModalNetwork, usize, usize) {
     let cfg = GestaltConfig {
         kernel: KernelConfig {
-            sigma_0: 1.5,
-            theta_k: 0.85,
+            sigma_0: 0.5,
+            theta_k: 0.10,
             ..KernelConfig::default()
         },
         cross: CrossSokmConfig {
