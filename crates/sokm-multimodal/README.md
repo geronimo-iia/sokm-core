@@ -349,12 +349,12 @@ All checks passed.
 cargo run -p sokm-multimodal --example eval_cross_modal
 ```
 
-B23 cross-modal retrieval benchmark. 10-class synthetic Gaussian data (D=8, σ=0.2),
+Cross-modal retrieval benchmark. 10-class synthetic Gaussian data (D=8, σ=0.2),
 1000 pairs, 700 train / 300 test, 10 epochs. Reports R@K, MedR, MRR in both directions
 vs a random baseline. Asserts both-direction R@1 > 0.5.
 
 ```text
-B23 Cross-Modal Retrieval Benchmark
+Cross-Modal Retrieval Benchmark
   1000 pairs  700 train  300 test  10 classes  D=8  sigma=0.2
   m0 kernels=64  m1 kernels=65  edges 0→1=412  edges 1→0=412  labelled=129
 
@@ -373,13 +373,13 @@ All assertions passed.
 cargo run -p sokm-multimodal --example rank_analysis
 ```
 
-AN-3 SVD rank diagnostic for `CrossEdgeStore`. Materialises the sparse weight matrix as a
+SVD rank diagnostic for `CrossEdgeStore`. Materialises the sparse weight matrix as a
 dense `nalgebra::DMatrix`, computes thin SVD, reports numerical rank, effective rank (95%
 energy), top singular values, and low-rank ratio. Includes interpretation guidance for when
 SVD compression is viable (effective rank / min_dim < 0.3).
 
 ```text
-=== AN-3 CrossEdgeStore Rank Analysis ===
+=== CrossEdgeStore Rank Analysis ===
 
   a→b:
     matrix        : 64×65  (edges=412, density=9.90%)
@@ -471,7 +471,7 @@ cross-modal binding where any two labelled kernels from opposite modalities can 
 `u32` ids, raw equality fails to bind them. Attach a `ClassAlignment` via `set_alignment()` to
 declare explicit equivalences (`audio:1` ↔ `semantic:7`). `cross_strengthen_deltas` consults it
 when `require_class_match=true`. Symmetric binding requires two directed declarations. See
-`docs/cross-modal.md` and `docs/decisions/0.4.0/class-alignment.md`.
+`docs/cross-modal.md` and `docs/decisions/0.4.0/modal-network.md`.
 
 **`compact()` must reindex cross edges:** call `compact()` after training phases to reclaim memory.
 In `GestaltKernelGraph`, `compact()` delegates to `compact_with_map()`, which runs both sub-compacts
@@ -485,7 +485,7 @@ Serialize each modality independently and reconstruct via `ModalNetworkBuilder::
 
 **`event_time` anchored to src in `ModalNetwork::tick`:** cross-edge strengthen and
 `prune_inactive` use `inputs[src].event_time`. In the synchronous case all modalities share the
-same value. For async/multi-clock scenarios (future Step 3), staleness is judged from the src
+same value. For async/multi-clock scenarios, staleness is judged from the src
 modality's perspective.
 
 ## MSRV
