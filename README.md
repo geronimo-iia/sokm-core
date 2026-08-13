@@ -119,6 +119,7 @@ Upper layers — episodic memory — are built on top of these primitives and li
 - [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop
 - [Testing guide](docs/testing.md) — suite layout, categories, bench commands
 - [Decisions](docs/decisions/README.md) — architectural decisions and rationale
+- [Experiments](docs/experiments/README.md) — reproducible benchmarks on real-world datasets (SNLI cross-modal retrieval)
 
 ## Usage
 

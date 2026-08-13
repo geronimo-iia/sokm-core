@@ -352,3 +352,68 @@ persisted `KernelGraph` snapshot that predates the `coactivation_counts` field.
 **Where enforced in code:**
 - `sokm-kernel/src/graph.rs` — `#[serde(default)]` on `coactivation_counts` field.
 - Locked by test: `coactivation_counts_serde_roundtrip` (R9).
+
+
+## 19. σ EMA update skipped on grow ticks
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::tick`, adaptive σ block
+
+**Rule:** When `sigma_lr` is enabled, the EMA update `σ ← σ + α·(‖x−c‖ − σ)` must not run
+on the tick that grew the new kernel (`grew == true`). On a grow tick the activated kernel is
+the freshly created one, whose centroid is exactly `x`, so `‖x−c‖ = 0` and the update would
+immediately collapse σ toward zero regardless of `sigma_min`.
+
+**Why it exists:** New kernels are seeded with `sigma_0` (the calibrated initial bandwidth).
+Applying EMA on the birth tick with distance 0 would shrink σ on the very first activation —
+before the kernel has seen any representative variance — defeating the purpose of `sigma_0`.
+
+**What breaks:** Removing the `!grew` guard causes newly grown kernels to have their σ
+incorrectly collapsed toward `sigma_min` on the first tick, producing over-tight kernels that
+fire too rarely and cause unbounded growth.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `if !grew && let Some(alpha) = kernel_cfg.sigma_lr` guard.
+- Locked by test: `sigma_not_updated_on_grow_tick`.
+
+
+## 20. sigma_min floor always respected after EMA
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::tick`, adaptive σ block
+
+**Rule:** After each EMA step, the resulting σ must be clamped to `sigma_min` from below:
+`new_sigma = (sigma + alpha * (d - sigma)).max(kernel_cfg.sigma_min)`. With `sigma_min = 0.0`
+(the default) this is a no-op; with a positive floor it prevents σ from shrinking below the
+configured minimum in dense clusters.
+
+**Why it exists:** Without a floor, dense clusters can drive σ → 0, making kernels
+degenerate (score = 0 for any x with ‖x−c‖ > 0) and causing spurious growth.
+
+**What breaks:** Omitting the `.max(sigma_min)` clamp allows σ to underflow toward 0 in
+high-density regions, breaking activation scoring for those kernels.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `.max(kernel_cfg.sigma_min)` in the EMA update expression.
+- Locked by test: `sigma_floor_respected`.
+
+
+## 21. sigmas_cache stays consistent with store after EMA update
+
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::tick`, SIMD path, adaptive σ block
+
+**Rule:** When the SIMD feature is enabled and `cache_valid` is true, the in-place EMA
+update must also update `sigmas_cache[activated_kernel]` to the new σ value. If only the
+store is updated and the cache is left stale, subsequent SIMD scoring calls will use the
+old σ and produce wrong activation scores until the cache is next rebuilt.
+
+**Why it exists:** `sigmas_cache` is a parallel copy of the sigma values maintained for
+SIMD batch scoring. Any mutation to a kernel's σ outside of a full cache rebuild must be
+reflected immediately in `sigmas_cache` to preserve the invariant that cache and store agree.
+
+**What breaks:** Stale `sigmas_cache` causes `compute_scores` (SIMD path) to score with the
+old σ for the updated kernel. In dense clusters this means scores are too high (old wide σ);
+in sparse clusters scores are too low (old narrow σ). Both directions corrupt the grow/no-grow
+decision and association strength.
+
+**Where enforced in code:**
+- `sokm-kernel/src/graph.rs` — `#[cfg(feature = "simd")] if self.cache_valid { self.sigmas_cache[activated_kernel] = new_sigma; }`.
+- Locked by test: `sigma_cache_updated_inplace_after_ema` (`#[cfg(feature = "simd")]`).
