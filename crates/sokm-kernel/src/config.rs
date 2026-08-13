@@ -101,6 +101,8 @@ pub enum KernelConfigError {
     InvalidSigmaLr(f64),
     #[error("sigma_min must be >= 0, got {0}")]
     InvalidSigmaMin(f64),
+    #[error("sigma_min ({sigma_min}) must be < sigma_0 ({sigma_0}) when sigma_lr is Some")]
+    SigmaMinExceedsSigma0 { sigma_min: f64, sigma_0: f64 },
 }
 
 impl Default for KernelConfig {
@@ -158,6 +160,12 @@ impl KernelConfig {
         }
         if self.sigma_min < 0.0 {
             return Err(KernelConfigError::InvalidSigmaMin(self.sigma_min));
+        }
+        if self.sigma_lr.is_some() && self.sigma_min >= self.sigma_0 {
+            return Err(KernelConfigError::SigmaMinExceedsSigma0 {
+                sigma_min: self.sigma_min,
+                sigma_0: self.sigma_0,
+            });
         }
         Ok(())
     }
@@ -384,6 +392,29 @@ mod tests {
     fn sigma_min_zero_is_valid() {
         let cfg = KernelConfig {
             sigma_min: 0.0,
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn sigma_min_equal_to_sigma_0_with_lr_is_invalid() {
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            sigma_min: 1.0,
+            ..KernelConfig::default()
+        };
+        assert!(matches!(
+            cfg.validate(),
+            Err(KernelConfigError::SigmaMinExceedsSigma0 { .. })
+        ));
+    }
+
+    #[test]
+    fn sigma_min_below_sigma_0_with_lr_is_valid() {
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            sigma_min: 0.1,
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_ok());
