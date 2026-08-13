@@ -31,7 +31,7 @@ Output binary format (little-endian):
 """
 import argparse
 import struct
-import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -40,26 +40,16 @@ import numpy as np
 MAGIC = b"SOKMCOCO"
 DIM = 512  # CLIP ViT-B/32 output dimension
 
-# MS-COCO 80 category ids (1-indexed in COCO) → 0-indexed class label
-COCO_CAT_TO_CLASS: dict[int, int] = {}
-
-
-def _build_category_map(categories: list[dict]) -> dict[int, int]:
-    """Map COCO category_id → 0-indexed class label (sorted by id)."""
-    ids = sorted(c["id"] for c in categories)
-    return {cid: idx for idx, cid in enumerate(ids)}
-
-
-def _dominant_class(annotations: list[dict], cat_map: dict[int, int]) -> int | None:
-    """Return the 0-indexed class of the most frequent category in annotations."""
-    if not annotations:
-        return None
-    counts: dict[int, int] = {}
-    for ann in annotations:
-        cid = ann["category_id"]
-        counts[cid] = counts.get(cid, 0) + 1
-    dominant = max(counts, key=lambda k: counts[k])
-    return cat_map.get(dominant)
+# COCO 80 category ids (stable, from the COCO spec) → 0-indexed class label.
+# Sorted ascending; gaps in the original id space (e.g. no id 12) are intentional.
+_COCO_IDS = [
+     1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 13, 14, 15, 16, 17,
+    18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33, 34, 35, 36,
+    37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53,
+    54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 67, 70, 72, 73,
+    74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90,
+]
+CAT_MAP: dict[int, int] = {cid: idx for idx, cid in enumerate(_COCO_IDS)}
 
 
 def main() -> None:
@@ -75,34 +65,17 @@ def main() -> None:
     from transformers import CLIPModel, CLIPProcessor
     import torch
 
-    print("Loading MS-COCO 2017 validation split …")
-    ds = load_dataset("detection-datasets/coco", split="val", trust_remote_code=True)
-
-    # Build category map from first item that has categories metadata
-    cat_map: dict[int, int] = {}
-    for item in ds:
-        if item.get("objects") and item["objects"].get("category"):
-            # HuggingFace COCO schema: objects.category is a list of 0-indexed ints
-            # already mapped — use directly
-            break
-
-    # Fallback: build from raw category ids present in the split
-    all_cat_ids: set[int] = set()
-    for item in ds:
-        objs = item.get("objects", {})
-        for cid in objs.get("category", []):
-            all_cat_ids.add(int(cid))
-    cat_map = {cid: idx for idx, cid in enumerate(sorted(all_cat_ids))}
-    n_classes = len(cat_map)
-    print(f"  {n_classes} categories found")
-
-    print(f"Loading CLIP ViT-B/32 …")
+    print("Loading CLIP ViT-B/32 …")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(device)
     processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
     model.eval()
 
-    # Collect valid pairs (image, caption, class_label)
+    print(f"Streaming MS-COCO 2017 validation split (first {args.n} valid pairs) …")
+    ds = load_dataset("detection-datasets/coco", split="val",
+                      streaming=True, trust_remote_code=True)
+
+    # Collect valid pairs — streaming: fetches only what is needed, no full download
     records: list[tuple] = []  # (image, caption_str, class_label)
     for item in ds:
         if len(records) >= args.n:
@@ -111,16 +84,11 @@ def main() -> None:
         cats = objs.get("category", [])
         if not cats:
             continue
-        # dominant category
-        from collections import Counter
         dominant_cid = Counter(int(c) for c in cats).most_common(1)[0][0]
-        cls = cat_map.get(dominant_cid)
+        cls = CAT_MAP.get(dominant_cid)
         if cls is None:
             continue
-        caption = item.get("caption") or ""
-        if not caption:
-            # use category name as fallback caption if no caption field
-            caption = f"a photo of a {dominant_cid}"
+        caption = item.get("caption") or f"a photo of object {dominant_cid}"
         records.append((item["image"], caption, cls))
 
     n = len(records)
@@ -167,8 +135,8 @@ def main() -> None:
         f.write(labels.tobytes())
 
     size_mb = out.stat().st_size / 1_048_576
-    print(f"\nWrote {out}: {n} pairs  dim={DIM}  {n_classes} classes  {size_mb:.1f} MB")
-    print(f"Class distribution: {len(set(labels.tolist()))} distinct classes present")
+    n_classes_present = len(set(labels.tolist()))
+    print(f"\nWrote {out}: {n} pairs  dim={DIM}  {n_classes_present}/80 classes  {size_mb:.1f} MB")
 
 
 if __name__ == "__main__":

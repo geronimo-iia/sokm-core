@@ -24,13 +24,13 @@ fine-grained instance retrieval.
 
 ```bash
 cd docs/experiments/coco-cross-modal
-uv run prepare_coco.py --out coco_clip.bin --n 5000
+uv run prepare_coco.py --out coco_clip.bin --n 500
 ```
 
 `uv` resolves and installs dependencies automatically from the inline script metadata.
-This downloads MS-COCO validation split via HuggingFace datasets (~1 GB on first run,
-cached afterwards), runs CLIP ViT-B/32 inference, and writes `coco_clip.bin` (~20 MB
-for 5000 pairs). GPU is used automatically if available.
+Uses HuggingFace datasets in streaming mode — fetches only the first `--n` valid pairs,
+no full dataset download. Runs CLIP ViT-B/32 inference and writes `coco_clip.bin` (~2 MB
+for 500 pairs). GPU is used automatically if available.
 
 **Step 2 — run the evaluation:**
 
