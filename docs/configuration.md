@@ -40,6 +40,8 @@ Controls kernel growth, bandwidth, STM, and extinction.
 | `activation_fn` | `ActivationFn` | `ActivationFn::Gaussian` | — | Activation function: `Gaussian` (exact Hoya) or `Compact` (polynomial, no `exp()`). |
 | `merge_similar` | `Option<MergeSimilarConfig>` | `None` | `None` or valid config | Kernel consolidation for `maintain()`. `None` = maintain skips merge. |
 | `importance_threshold` | `Option<f64>` | `None` | `None` or `Some(> 0)` | Importance-weighted extinction threshold. `None` = age-only (default). See below. |
+| `sigma_lr` | `Option<f64>` | `None` | `None` or `Some(α ∈ (0,1))` | Adaptive σ learning rate [Hoya §3.4]. `None` = disabled. `Some(0.05–0.1)` enables EMA. See `docs/algorithm.md` §15. |
+| `sigma_min` | `f64` | `0.0` | `>= 0` | Floor for σ after adaptive update. Respected only when `sigma_lr` is `Some`. Typical: `sigma_0 * 0.1`. |
 
 **Calibration notes:**
 - `theta_k` controls granularity. Low `theta_k` (e.g. `0.01`) → fine-grained, many kernels. High `theta_k` (e.g. `0.5`) → coarse, fewer kernels.
@@ -60,7 +62,8 @@ recallable at R@1 > 0.90. Full analysis in `docs/theory.md` §2.
 | High-precision recall | 0.7 | 0.25 | 512+, good σ/θ_k balance |
 
 For D > 8, fixed `sigma_0` becomes unreliable — nearest-neighbour distances
-concentrate and capacity degrades. Enable the Hoya §3.4 σ update rule instead.
+concentrate and capacity degrades. Enable the Hoya §3.4 σ update rule with
+`sigma_lr: Some(α)` (see the field below) and optionally set `sigma_min: sigma_0 * 0.1`.
 
 ### ActivationFn
 

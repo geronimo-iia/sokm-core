@@ -380,6 +380,36 @@ Returns the index remapping map (same contract as `compact_with_map`).
 
 This is an [EXTENSION] — Hoya does not specify an importance signal for extinction.
 
+## 15. Adaptive σ Update [Hoya §3.4]
+
+Each time a kernel wins the activation competition (best match, `grew=false`), its
+bandwidth σ drifts toward the Euclidean distance between the input and the centroid:
+
+```
+σ_i ← σ_i + α · (‖x − c_i‖ − σ_i)
+```
+
+This is an EMA of activation distances with learning rate α ∈ (0, 1). After many
+activations, σ_i converges to the mean activation distance — the natural scale of the
+cluster the kernel represents.
+
+**Properties:**
+- Dense cluster → inputs land close to centroid → σ shrinks → tighter discrimination
+- Sparse cluster → inputs land far → σ grows → broader coverage
+- New kernel starts at `sigma_0` and self-calibrates; no update on the grow tick
+- Fully local — each kernel adapts independently, no global pass required
+
+**σ floor:** `KernelConfig::sigma_min` clamps σ after each update. Default `0.0` = no
+floor. Set `sigma_0 * 0.1` to prevent near-zero σ in very dense clusters.
+
+**Configuration:**
+- `KernelConfig::sigma_lr: Option<f64>` — `None` (default) = disabled. `Some(α)` enables.
+- `KernelConfig::sigma_min: f64` — floor; default `0.0`.
+
+**SIMD path:** `sigmas_cache[i]` updated in-place after each adaptation — no full rebuild.
+
+Code: `KernelGraph::tick`, guarded `if !grew`, in `sokm-kernel/src/graph.rs`.
+
 ## Reference
 
 Tetsuya Hoya (2005), *Artificial Mind System: Kernel Memory Approach*, Springer.
