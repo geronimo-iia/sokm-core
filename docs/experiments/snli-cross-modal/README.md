@@ -109,9 +109,35 @@ scale. The experiment validates the full pipeline (data prep → embedding →
 binary format → Rust eval → metrics) and establishes a concrete baseline.
 
 **What would improve results:**
-- PCA or UMAP to D=8–32 before feeding embeddings to SOKM
-- Adaptive per-kernel σ (Hoya §3.4) — not yet implemented
+- Adaptive per-kernel σ (Hoya §3.4) — tracked as B31, plan at `.claude/plans/2026-08-13-adaptive-sigma-update.md`
+- PCA projection (D=512 → D=32) before feeding embeddings to SOKM — see below
 - A dataset with tighter intra-class clustering in embedding space
+
+## Planned follow-up: PCA projection
+
+PCA (Principal Component Analysis) finds the directions of maximum variance in the
+embedding data and projects onto the top-K of them. At D=512, most meaningful
+variation in CLIP text embeddings lives in a much lower-dimensional subspace — the
+remaining dimensions are noise or pre-training redundancy. Projecting to D=32 restores
+the geometry that SOKM's Gaussian kernel needs to discriminate.
+
+The two improvements are complementary:
+- **Adaptive σ** calibrates kernel bandwidth to local density — correct regardless of D
+- **PCA** restores tractable geometry — prerequisite for SOKM to work well at D > 32
+
+**To run the PCA variant:**
+
+Add `--pca 32` to `prepare_snli.py` (not yet implemented). The script would:
+1. Fit PCA on all premise + hypothesis embeddings jointly
+2. Project both to D=32
+3. Re-normalise (L2) after projection
+4. Write `dim=32` in the binary header
+
+`eval_snli.rs` reads `dim` from the header dynamically — no Rust changes needed.
+
+Expected outcome: kernel count should drop from ~100+ to ~2–5 per class, and R@1
+should rise significantly above the random baseline. The capacity curve in
+`docs/theory.md` §2 applies at D=32 (within the D=8 extrapolation range).
 
 ## Files
 
