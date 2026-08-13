@@ -113,7 +113,7 @@ Upper layers — episodic memory — are built on top of these primitives and li
 - [Invariants](docs/invariants.md) — invariants that must hold across the codebase
 - [Composition guide](docs/composition.md) — how crates fit together; choosing an adapter; maintain() lifecycle
 - [Cross-modal memory](docs/cross-modal.md) — cross-edge lifecycle, calibration, async notes, ModalNetwork::maintain()
-- [Theory](docs/theory.md) — approximation bounds, capacity curves, merge threshold derivation
+- [Theory](docs/theory.md) — approximation bounds, capacity curves, merge threshold derivation, vMF connection for normalised inputs
 - [Benchmarks](docs/benchmarks.md) — tick performance, cross-edge operations, compact amortisation, memory footprint, SIMD, hash vs sparse, require_class_match
 - [Profiling](docs/profiling.md) — samply setup, hot-path findings, outcomes
 - [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop

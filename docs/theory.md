@@ -228,3 +228,137 @@ and `docs/configuration.md` for `MergeSimilarConfig`.
    cross-edge structure despite more kernels than classes. See
    `examples/eval_cross_modal.rs` and `docs/benchmarks.md`
    §"Cross-Modal Retrieval Benchmark" for full results.
+
+
+## 3. SOKM on the Hypersphere — vMF Connection and High-D Calibration
+
+**Question:** How should `sigma_0` and `theta_k` be calibrated when inputs are
+L2-normalised unit vectors (e.g. CLIP embeddings), and why does fixed `sigma_0`
+fail at high dimensionality?
+
+### Practical guidance
+
+For L2-normalised inputs, derive `sigma_0` from the von Mises-Fisher concentration
+parameter κ of your data rather than tuning by hand:
+
+```
+sigma_0 = sqrt(2 / κ)
+```
+
+Estimate κ by fitting a vMF to a representative sample of each class. For CLIP
+text embeddings, κ is typically in the range 10–50 depending on the task, giving
+`sigma_0 ≈ 0.2–0.45`. Enable adaptive σ (`sigma_lr: Some(α)`) so kernels
+self-calibrate from this starting point.
+
+For intrinsic dimensionality estimation before choosing a projection target D,
+use TwoNN (Facco et al. 2017) or Fisher separability (Albergante et al. 2019).
+For CLIP embeddings the intrinsic dimension is typically 20–50, not 512.
+
+### The vMF connection
+
+SOKM's Gaussian kernel on L2-normalised unit vectors is proportional to the
+von Mises-Fisher (vMF) kernel. For unit vectors `x`, `c` (‖x‖ = ‖c‖ = 1):
+
+```
+‖x − c‖² = 2(1 − xᵀc)
+```
+
+Substituting into the Gaussian kernel:
+
+```
+K(x, c) = exp(−‖x − c‖² / σ²)
+         = exp(−2(1 − xᵀc) / σ²)
+         = exp(2xᵀc / σ²) · exp(−2/σ²)
+```
+
+The factor `exp(−2/σ²)` is a constant (independent of x). So:
+
+```
+K(x, c) ∝ exp(κ · xᵀc)    where κ = 2/σ²
+```
+
+This is exactly the vMF kernel with concentration parameter κ and mean direction c.
+SOKM is implicitly performing vMF-style scoring on normalised inputs — σ and κ are
+related by `κ = 2/σ²`, or equivalently `σ = sqrt(2/κ)`.
+
+### Why fixed σ fails at high D
+
+On the unit hypersphere S^(D−1), the expected cosine similarity between two
+random unit vectors is 0, with variance 1/D. At D=512, variance = 1/512 ≈ 0.002
+— all random pairs have cosine ≈ 0 ± 0.04. This is the concentration of measure
+phenomenon: distances concentrate near their mean as D grows.
+
+For SOKM, this means:
+- All kernels produce nearly identical scores for any input
+- The novelty gate cannot discriminate — everything looks equally novel or familiar
+- Fixed `sigma_0` cannot compensate: any single value is either too wide (all
+  inputs activate all kernels, no growth) or too narrow (all inputs are novel,
+  unbounded growth)
+
+The vMF framing makes the fix precise: at high D, κ must be large to produce a
+concentrated distribution. The required κ scales with D. Adaptive σ (B31) allows
+kernels to find the right κ for their local cluster rather than sharing a global
+value.
+
+### Intrinsic dimensionality and projection
+
+L2-normalised CLIP embeddings are not uniformly distributed on S^511. They occupy
+a lower-dimensional submanifold — the intrinsic dimension of the data. Projecting
+to a flat subspace of that dimension (PCA + re-normalise) restores tractable
+geometry without discarding the spherical structure.
+
+**Projection protocol for normalised embeddings:**
+1. Fit PCA on the full dataset (both modalities jointly)
+2. Project to target D (estimate intrinsic dim first; 32 is a practical default)
+3. Re-normalise (L2) after projection — stay on the sphere
+4. Re-derive `sigma_0` from vMF fit on the projected embeddings
+
+Re-normalisation after step 3 is essential: PCA projects onto a flat subspace,
+moving points off the sphere. Re-normalising maps them back. Skipping this step
+makes the vMF connection invalid and the σ calibration wrong.
+
+**Empirical data point (SNLI, CLIP ViT-B/32, D=512):**
+
+```
+Same-pair cosine:  mean=0.698  std=0.161
+Cross-pair cosine: mean=0.561  std=0.129
+Best σ separation: sigma=0.5 → intra_score=0.170, inter_score=0.048, ratio=3.55
+```
+
+At D=512 with fixed σ, the network grew 129–207 kernels for 2 classes. The
+concentration of distances is the primary cause — not config tuning. See
+`docs/experiments/snli-cross-modal/README.md` for full results.
+
+### Caveats
+
+1. **vMF proportionality, not equality.** The constant `exp(−2/σ²)` is absorbed
+   into the novelty gate threshold `theta_k`. When deriving `sigma_0` from κ,
+   `theta_k` must be re-calibrated accordingly — the two parameters are coupled
+   through this constant.
+
+2. **Single-κ assumption.** Fitting one vMF per class assumes each class is
+   unimodal on the sphere. Multi-modal classes (multiple sub-clusters) require
+   a mixture of vMFs. SOKM handles this naturally — it grows multiple kernels
+   per class — but the single-κ calibration will underestimate the required
+   kernel count.
+
+3. **Adaptive σ does not fix concentration.** B31 (`sigma_lr`) allows kernels
+   to self-calibrate κ from activations. It reduces over-segmentation but does
+   not restore the geometric separability lost to concentration. Dimensionality
+   reduction remains the correct prerequisite for D > 64.
+
+4. **Intrinsic dimension estimation is approximate.** TwoNN and Fisher
+   separability give estimates, not exact values. Use them to choose a
+   projection target, not as a guarantee.
+
+### References
+
+- Mardia & Jupp (2000) — *Directional Statistics*, Wiley — vMF distribution §9
+- Banerjee et al. (2005) — "Clustering on the Unit Hypersphere using von
+  Mises-Fisher Distributions" — JMLR 6
+- Facco et al. (2017) — "Estimating the intrinsic dimension of datasets by a
+  minimal neighborhood information" — Scientific Reports — TwoNN estimator
+- Albergante et al. (2019) — "Estimating the effective dimension of large
+  biological datasets using Fisher separability analysis" — IJCNN
+- Radford et al. (2021) — "Learning Transferable Visual Models From Natural
+  Language Supervision" (CLIP) — arXiv 2103.00020
