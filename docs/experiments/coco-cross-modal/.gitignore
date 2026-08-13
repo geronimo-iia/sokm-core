@@ -1,5 +1,0 @@
-coco_clip.bin
-models/
-__pycache__/
-.pytest_cache/
-*.pyc
