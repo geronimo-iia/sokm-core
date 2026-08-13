@@ -6,6 +6,7 @@
 #   "transformers>=4.35",
 #   "torch>=2.0",
 #   "numpy>=1.24",
+#   "scikit-learn>=1.3",
 # ]
 # ///
 """
@@ -21,17 +22,22 @@ Only entailment (label=0), contradiction (label=2) pairs are kept — neutral
 class 0 and class 1 respectively, giving clean cross-modal binding signal.
 
 Usage:
-    uv run prepare_snli.py [--out snli_embeddings.bin] [--n 1000] [--batch 64]
+    uv run prepare_snli.py [--out snli_embeddings.bin] [--n 1000] [--batch 64] [--pca D]
 
 Output binary format (little-endian):
     magic:               [u8; 8]  = b"SOKMSNLI"
     n_pairs:             u64
-    dim:                 u64      = 512
+    dim:                 u64      = 512 (or D when --pca D is set)
     premise_embeddings:  f32 × (n_pairs × dim)   L2-normalised
     hypothesis_embeddings: f32 × (n_pairs × dim) L2-normalised
     class_labels:        u32 × n_pairs            0=entailment  1=contradiction
+
+When --pca D is set: embeddings are projected to D dimensions via joint PCA
+(premise + hypothesis together), then re-normalised (L2). dim=D is written in
+the header. κ calibration hints are printed to stdout.
 """
 import argparse
+import math
 import struct
 from pathlib import Path
 
@@ -45,6 +51,40 @@ DIM = 512  # CLIP ViT-B/32 text encoder output dimension
 LABEL_MAP = {0: 0, 2: 1}
 
 
+def _print_vmf_hints(premise_embs: np.ndarray, hyp_embs: np.ndarray,
+                     labels: np.ndarray, d: int) -> None:
+    """Print per-class vMF κ ML estimate and derived sigma_0 / theta_k hints.
+
+    Banerjee et al. 2005, Eq 7:
+        r̄ = ‖mean(x_i)‖
+        κ̂ = r̄(D − r̄²) / (1 − r̄²)
+    """
+    CLASS_NAMES = {0: "entailment", 1: "contradiction"}
+    SIGMA_OLD = 0.5  # baseline used at D=512
+    THETA_OLD = 0.10
+
+    print("\nvMF calibration hints (projected embeddings, per class):")
+    print(f"  {'class':<14} {'r̄':>6}  {'kappa':>8}  {'sigma_0':>8}  {'theta_k':>8}")
+
+    all_embs = np.concatenate([premise_embs, hyp_embs], axis=0)
+    all_labels = np.concatenate([labels, labels], axis=0)
+
+    for cls, name in CLASS_NAMES.items():
+        mask = all_labels == cls
+        if mask.sum() == 0:
+            continue
+        vecs = all_embs[mask]  # already L2-normalised
+        r_bar = float(np.linalg.norm(vecs.mean(axis=0)))
+        kappa = r_bar * (d - r_bar ** 2) / (1.0 - r_bar ** 2) if r_bar < 1.0 else float("inf")
+        sigma_0 = math.sqrt(2.0 / kappa) if kappa > 0 else float("inf")
+        # theta_k coupling: scale by ratio of absorbed constants exp(-2/sigma^2)
+        theta_k = THETA_OLD * math.exp(-2.0 / sigma_0 ** 2) / math.exp(-2.0 / SIGMA_OLD ** 2)
+        print(f"  {name:<14} {r_bar:>6.3f}  {kappa:>8.2f}  {sigma_0:>8.4f}  {theta_k:>8.4f}")
+
+    print("  (use the smaller sigma_0 across classes as a conservative starting point)")
+    print("  (theta_k hint assumes baseline sigma_0=0.5, theta_k=0.10 at D=512)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="snli_embeddings.bin")
@@ -52,6 +92,8 @@ def main() -> None:
                         help="number of valid pairs to collect")
     parser.add_argument("--batch", type=int, default=64,
                         help="CLIP inference batch size")
+    parser.add_argument("--pca", type=int, default=None, metavar="D",
+                        help="project embeddings to D dims via joint PCA + re-normalise")
     args = parser.parse_args()
 
     from datasets import load_dataset
@@ -107,17 +149,34 @@ def main() -> None:
         if start % (batch * 10) == 0:
             print(f"  {end}/{n} …")
 
+    if args.pca is not None:
+        from sklearn.decomposition import PCA
+        d_target = args.pca
+        print(f"\nPCA projection D={DIM} → D={d_target} (joint fit) …")
+        joint = np.concatenate([premise_embs, hyp_embs], axis=0)  # (2n, 512)
+        pca = PCA(n_components=d_target)
+        pca.fit(joint)
+        premise_embs = pca.transform(premise_embs).astype(np.float32)
+        hyp_embs     = pca.transform(hyp_embs).astype(np.float32)
+        # re-normalise — mandatory to restore spherical geometry
+        premise_embs /= np.linalg.norm(premise_embs, axis=1, keepdims=True) + 1e-8
+        hyp_embs     /= np.linalg.norm(hyp_embs,     axis=1, keepdims=True) + 1e-8
+        out_dim = d_target
+        _print_vmf_hints(premise_embs, hyp_embs, labels, d_target)
+    else:
+        out_dim = DIM
+
     out = Path(args.out)
     with out.open("wb") as f:
         f.write(MAGIC)
-        f.write(struct.pack("<QQ", n, DIM))
+        f.write(struct.pack("<QQ", n, out_dim))
         f.write(premise_embs.tobytes())
         f.write(hyp_embs.tobytes())
         f.write(labels.tobytes())
 
     size_mb = out.stat().st_size / 1_048_576
     n_cls = len(set(labels.tolist()))
-    print(f"\nWrote {out}: {n} pairs  dim={DIM}  {n_cls} classes  {size_mb:.1f} MB")
+    print(f"\nWrote {out}: {n} pairs  dim={out_dim}  {n_cls} classes  {size_mb:.1f} MB")
 
 
 if __name__ == "__main__":

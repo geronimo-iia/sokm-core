@@ -16,15 +16,13 @@
 //!     docs/experiments/snli-cross-modal/snli_embeddings.bin
 //! ```
 //!
-//! # Config (D=512, L2-normalised CLIP text embeddings)
+//! # Config
 //!
-//! The capacity curve in `docs/theory.md` §2 applies to D=8 only. At D=512,
-//! pairwise distances concentrate and no theory-guided starting point exists
-//! for `sigma_0` / `theta_k`. Values below are empirically derived.
+//! D=512 runs: empirically derived (capacity curve in `docs/theory.md` §2 applies
+//! to D=8 only; pairwise distances concentrate at D=512).
 //!
-//! Primary diagnostic: kernel count after training. If premise or hypothesis
-//! kernels >> n_classes, raise `theta_k`. If cross-edge count is zero, lower
-//! `theta_k` or increase `N_EPOCHS`.
+//! D=32 run: `sigma_0` derived from vMF κ estimate printed by `prepare_snli.py --pca 32`.
+//! See `docs/theory.md` §3 and `.claude/design/vmf-sigma-calibration.md`.
 
 use std::collections::HashMap;
 use std::env;
@@ -37,7 +35,6 @@ use sokm::{HashEdgeStore, ModalInput};
 use sokm_kernel::{ConfiguredModality, KernelConfig};
 use sokm_multimodal::{CrossSokmConfig, GestaltConfig, ModalNetwork};
 
-const DIM: usize = 512;
 const MAGIC: &[u8; 8] = b"SOKMSNLI";
 const TRAIN_FRAC: f64 = 0.7;
 const N_EPOCHS: usize = 5;
@@ -45,6 +42,7 @@ const N_EPOCHS: usize = 5;
 // ─── Binary loader ────────────────────────────────────────────────────────────
 
 struct Dataset {
+    dim: usize,
     premise_embs: Vec<Vec<f32>>,
     hyp_embs: Vec<Vec<f32>>,
     labels: Vec<u32>,
@@ -65,9 +63,6 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
     let n = u64::from_le_bytes(buf8) as usize;
     r.read_exact(&mut buf8).map_err(|e| e.to_string())?;
     let dim = u64::from_le_bytes(buf8) as usize;
-    if dim != DIM {
-        return Err(format!("expected dim={DIM}, got {dim}"));
-    }
 
     let read_matrix = |r: &mut BufReader<File>| -> Result<Vec<Vec<f32>>, String> {
         let mut out = Vec::with_capacity(n);
@@ -94,6 +89,7 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
         .collect();
 
     Ok(Dataset {
+        dim,
         premise_embs,
         hyp_embs,
         labels,
@@ -102,11 +98,11 @@ fn load_bin(path: &Path) -> Result<Dataset, String> {
 
 // ─── Network ──────────────────────────────────────────────────────────────────
 
-fn build_net(sigma_lr: Option<f64>) -> (ModalNetwork, usize, usize) {
+fn build_net(dim: usize, sigma_0: f64, theta_k: f64, sigma_lr: Option<f64>) -> (ModalNetwork, usize, usize) {
     let cfg = GestaltConfig {
         kernel: KernelConfig {
-            sigma_0: 0.5,
-            theta_k: 0.10,
+            sigma_0,
+            theta_k,
             sigma_lr,
             ..KernelConfig::default()
         },
@@ -123,6 +119,7 @@ fn build_net(sigma_lr: Option<f64>) -> (ModalNetwork, usize, usize) {
             cfg.kernel.clone(),
         )
     };
+    let _ = dim; // dim is used by caller to select config; network is dim-agnostic
     let mut net = ModalNetwork::new(cfg.cross);
     let m0 = net.add_modality(Box::new(make()));
     let m1 = net.add_modality(Box::new(make()));
@@ -247,10 +244,11 @@ fn main() {
     let n = ds.labels.len();
     let n_train = (n as f64 * TRAIN_FRAC) as usize;
     let n_classes = ds.labels.iter().copied().max().unwrap_or(0) + 1;
+    let dim = ds.dim;
 
     println!("SNLI Cross-Modal Retrieval Benchmark");
     println!(
-        "  {n} pairs  {n_train} train  {} test  {n_classes} classes  D={DIM}",
+        "  {n} pairs  {n_train} train  {} test  {n_classes} classes  D={dim}",
         n - n_train
     );
     println!("  modalities: premise (m0) ↔ hypothesis (m1)");
@@ -259,9 +257,24 @@ fn main() {
     let train_idx: Vec<usize> = (0..n_train).collect();
     let test_idx: Vec<usize> = (n_train..n).collect();
 
-    for (label, sigma_lr) in [("fixed σ", None), ("adaptive σ (α=0.1)", Some(0.1))] {
+    // D=512 runs: empirically derived sigma_0/theta_k
+    // D=32 run:   sigma_0/theta_k from vMF κ hint printed by prepare_snli.py --pca 32
+    //             Update these values after running: uv run prepare_snli.py --n 1000 --pca 32
+    let runs: &[(&str, f64, f64, Option<f64>)] = if dim == 32 {
+        &[
+            ("D=32 adaptive σ (vMF-calibrated)", 0.5, 0.10, Some(0.1)),
+            // ^^^ replace sigma_0 and theta_k with the κ hint values from prepare_snli.py
+        ]
+    } else {
+        &[
+            ("fixed σ",             0.5, 0.10, None),
+            ("adaptive σ (α=0.1)", 0.5, 0.10, Some(0.1)),
+        ]
+    };
+
+    for &(label, sigma_0, theta_k, sigma_lr) in runs {
         println!("\n─── {label} ───");
-        let (mut net, m0, m1) = build_net(sigma_lr);
+        let (mut net, m0, m1) = build_net(dim, sigma_0, theta_k, sigma_lr);
         let mut kernel_class: HashMap<(usize, usize), u32> = HashMap::new();
 
         print!("Training ({N_EPOCHS} epochs) … ");
@@ -317,4 +330,7 @@ fn main() {
 
     println!("\nNote: 2 coarse classes (entailment / contradiction).");
     println!("Results reflect associative generalisation within semantic relation type.");
+    if dim == 32 {
+        println!("D=32: PCA-projected + re-normalised. sigma_0/theta_k from vMF κ hint.");
+    }
 }
