@@ -105,6 +105,10 @@ Full rationale: `docs/invariants.md` and `docs/decisions/`.
   `assert_eq!` in `blend_output`.
 - **`compute_scores` finite inputs**: NaN in `x` propagates silently through Gaussian scoring.
   Guarded by `debug_assert!` in `compute_scores`.
+- **`sigmas_cache` lazy rebuild**: not continuously synced. `cache_valid = false` (set by
+  `compact()`/`grow()`) means cache is stale — `fill_scores_simd()` rebuilds before use.
+  `cache_valid = true` means cache matches store; in-place EMA update in `tick()` must write
+  `sigmas_cache[activated_kernel] = new_sigma` immediately or SIMD scoring uses old σ.
 - **`EmotionStore` length == `kernel_count()`**: `emotions.push` is called exactly when
   `report.grew` is true. Mismatch silently corrupts per-kernel emotion reads and salience.
   Guarded by `debug_assert_eq!` at end of `EmotionalKernelGraph::tick`.
