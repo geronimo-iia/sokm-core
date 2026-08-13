@@ -352,6 +352,8 @@ cargo run -p sokm-multimodal --example eval_cross_modal
 Cross-modal retrieval benchmark. 10-class synthetic Gaussian data (D=8, σ=0.2),
 1000 pairs, 700 train / 300 test, 10 epochs. Reports R@K, MedR, MRR in both directions
 vs a random baseline. Asserts both-direction R@1 > 0.5.
+Classes are linearly separable by construction — results reflect correct association
+under controlled conditions, not generalisation to real-world distributions.
 
 ```text
 Cross-Modal Retrieval Benchmark

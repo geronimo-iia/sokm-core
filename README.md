@@ -89,6 +89,12 @@ SOKM fits problems where:
 
 If you have a fixed dataset and a training budget, a neural net will outperform it. SOKM's edge is the stream — inputs that arrive one at a time, without a second pass.
 
+Known constraints:
+- Kernel count grows with input novelty — unbounded without periodic `compact()` / `maintain()`
+- No built-in dimensionality reduction — high-dimensional inputs (D > 512) increase scoring cost linearly
+- Cross-modal binding requires class labels — unsupervised cross-modal association needs `require_class_match=false` and produces noisier edges
+- No persistence format for `ModalNetwork` — serialize each modality independently and reconstruct via `ModalNetworkBuilder`
+
 ## Crates
 
 | Crate | Role |
@@ -108,8 +114,8 @@ Upper layers — episodic memory — are built on top of these primitives and li
 - [Composition guide](docs/composition.md) — how crates fit together; choosing an adapter; maintain() lifecycle
 - [Cross-modal memory](docs/cross-modal.md) — cross-edge lifecycle, calibration, async notes, ModalNetwork::maintain()
 - [Theory](docs/theory.md) — approximation bounds, capacity curves, merge threshold derivation
-- [Benchmarks](docs/benchmarks.md) — Wave 2 baseline and Wave 3 results (B15–B17, B27)
-- [Profiling](docs/profiling.md) — samply setup, hot-path findings, Wave 3 outcomes
+- [Benchmarks](docs/benchmarks.md) — tick performance, cross-edge operations, compact amortisation, memory footprint, SIMD, hash vs sparse, require_class_match
+- [Profiling](docs/profiling.md) — samply setup, hot-path findings, outcomes
 - [Class taxonomy & ontology](docs/taxonomy.md) — `ClassRegistry`, `NetworkOntology`, `newly_labelled` events, LLM management loop
 - [Testing guide](docs/testing.md) — suite layout, categories, bench commands
 - [Decisions](docs/decisions/README.md) — architectural decisions and rationale
