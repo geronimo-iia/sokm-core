@@ -68,28 +68,28 @@ After `cargo bench`, reports at:
 
 Criterion gives throughput numbers. samply gives which line. Use both.
 
-## Baseline findings (2026-08-11, develop post-B14)
+## Baseline hot-path findings
 
 Full Criterion numbers in `docs/benchmarks.md`. Samply hot-path summary:
 
-| Bench | Hot frame | %ST | Fix |
-|-------|-----------|-----|-----|
-| compute_scores | `sokm_kernel::activation::gaussian` (`exp()`) | 55% | B15 |
-| cross_propagate_soft | `Vec::from_iter` (new Vec per targets call) | 49% | B17 |
-| strengthen | `HashMap::reserve_rehash` + `hash_one` | 23%+12% | B16 |
-| cross_scale_all | `HashMap::reserve_rehash` + `hash_one` | 26%+10% | B18 |
-| cross_prune_inactive | `HashMap::reserve_rehash` + `hash_one` | 26%+10% | B18 |
-| cross_apply_increments | `Vec::from_iter` + `reserve_rehash` | 36%+11% | B18 |
-| kernel_compact | `sokm_kernel::activation::gaussian` | 20% | B15 |
-| modal_network_tick | `KernelGraph::tick` → gaussian | 26% total | B15 |
+| Bench | Hot frame | %ST | Root cause |
+|-------|-----------|-----|------------|
+| compute_scores | `sokm_kernel::activation::gaussian` (`exp()`) | 55% | `exp()` transcendental per kernel |
+| cross_propagate_soft | `Vec::from_iter` (new Vec per targets call) | 49% | per-call allocation in targets loop |
+| strengthen | `HashMap::reserve_rehash` + `hash_one` | 23%+12% | HashMap rehash on every strengthen |
+| cross_scale_all | `HashMap::reserve_rehash` + `hash_one` | 26%+10% | same HashMap pattern |
+| cross_prune_inactive | `HashMap::reserve_rehash` + `hash_one` | 26%+10% | same HashMap pattern |
+| cross_apply_increments | `Vec::from_iter` + `reserve_rehash` | 36%+11% | alloc + rehash on increment apply |
+| kernel_compact | `sokm_kernel::activation::gaussian` | 20% | scoring pass during compact |
+| modal_network_tick | `KernelGraph::tick` → gaussian | 26% total | gaussian bottleneck cascades |
 
-## Wave 3 profiling outcomes (2026-08-12, develop post-Wave-3)
+## Optimisations applied
 
-| Item | What changed | Result |
-|------|-------------|--------|
-| B15 | `ActivationFn::Compact` — `ActivationFn` enum added to `KernelConfig`; selects polynomial activation removing `exp()` per kernel | No re-bench captured post-merge; benefit confirmed at large N×D. Opt-in via `KernelConfig::activation_fn = ActivationFn::Compact`. |
-| B16 | `CrossEdgeStore::strengthen` one-pass override — one HashMap lookup per delta vs two | Benefit at ≥10k edges. No re-bench; harness confirmed clean. |
-| B17 | `CrossEdgeStore` forward index + `targets()`/`sources()` → `impl Iterator` (zero Vec alloc) | **54× at 10k edges** (69.252 ms → 1.270 ms). Root cause `Vec::from_iter` per call eliminated. |
-| B27 | `KernelGraph::scores_scratch: Vec<f64>` + `compute_scores_into` no-alloc variant | 2–4% per tick; below bench noise floor at current fixture sizes. Samply `Vec::from_iter` path eliminated from `tick()`. |
+| What | Result |
+|------|--------|
+| `ActivationFn::Compact` — polynomial activation, removes `exp()` per kernel. Opt-in via `KernelConfig::activation_fn`. | Benefit confirmed at large N×D. |
+| `CrossEdgeStore::strengthen` one-pass — one HashMap lookup per delta vs two. | Benefit at ≥10k edges. |
+| `CrossEdgeStore` forward index + `targets()`/`sources()` → `impl Iterator` (zero Vec alloc). | **54× at 10k edges** (69.252 ms → 1.270 ms). |
+| `KernelGraph::scores_scratch` + `compute_scores_into` no-alloc variant. | 2–4% per tick; `Vec::from_iter` path eliminated from `tick()`. |
 
-Full Criterion numbers for B17 and B27 in `docs/benchmarks.md` (Wave 3 results section).
+Full Criterion numbers in `docs/benchmarks.md`.

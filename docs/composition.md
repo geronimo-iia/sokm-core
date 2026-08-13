@@ -236,4 +236,4 @@ the src modality's `event_time` as the clock (see `docs/invariants.md` for the
 asymmetry note, and `docs/cross-modal.md` for calibration).
 
 For the async case, modalities tick independently and `event_time` diverges.
-The synchronous tick is the special case where all `event_time` values are equal.
+The synchronous `tick()` is the special case where all `event_time` values are equal.

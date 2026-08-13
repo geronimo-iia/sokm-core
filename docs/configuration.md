@@ -73,7 +73,7 @@ pub enum ActivationFn {
 
 `Compact` removes the `exp()` call per kernel — meaningful at large N×D. Use `Gaussian` for
 correctness parity with Hoya; use `Compact` when profiling confirms `exp()` is a bottleneck
-(B15: 55% self-time at 10k×512d). See `docs/algorithm.md` §1.
+(55% self-time at 10k×512d). See `docs/algorithm.md` §1.
 
 ### MergeSimilarConfig
 

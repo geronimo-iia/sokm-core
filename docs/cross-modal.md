@@ -145,7 +145,7 @@ Cross-edge `strengthen` and `prune_inactive` use `inputs[src].event_time` as the
 clock for edge `(src, dst)`. The dst modality's `event_time` is not used.
 
 In the synchronous case all modalities share the same `event_time`, so this is a
-no-op distinction. In the async case (Step 3), modalities tick on independent clocks
+no-op distinction. In the async case, modalities tick on independent clocks
 and the src clock drives the cross edge. Staleness is judged from the src perspective:
 a dst modality that has recently activated will not prevent an edge from being pruned
 if the src has been inactive.
@@ -258,7 +258,7 @@ When no alignment is attached, behaviour is identical to before: raw equality on
 `ClassAlignment` is serialisable independently (same pattern as `NetworkOntology` — store it
 separately and attach at load time).
 
-See `docs/decisions/0.4.0/class-alignment.md` for the design rationale.
+See `docs/decisions/0.4.0/modal-network.md` for the design rationale.
 
 ## Serialization pattern
 

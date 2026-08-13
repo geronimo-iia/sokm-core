@@ -3,7 +3,7 @@
 ## Running tests
 
 ```bash
-cargo test --workspace                              # full suite (527 tests, 2 ignored)
+cargo test --workspace                              # full suite
 cargo test -p sokm                                  # link layer only
 cargo test -p sokm-kernel                           # kernel layer only
 cargo test -p sokm-emotion                          # emotion layer only
@@ -39,10 +39,10 @@ Doctests run automatically with `cargo test --workspace`.
 **Integration** — multi-tick sequences: kernel growth and extinction across ticks, cross-edge formation and decay, compact/reindex roundtrip, label inheritance. Most tests in `sokm-multimodal` are integration tests.
 
 **Regression** — pin specific bugs:
-- `touch_does_not_decrease_last_activated` — high-water mark fix (B10)
+- `touch_does_not_decrease_last_activated` — high-water mark fix
 - `backward_time_does_not_extinguish_live_kernel` — non-monotonic tick safety
-- `compact_reindexes_cross_edges` — identity map for unchanged modality side (B11)
-- `csr_and_pending_are_disjoint` — CSR+pending exclusivity invariant (B6)
+- `compact_reindexes_cross_edges` — identity map for unchanged modality side
+- `csr_and_pending_are_disjoint` — CSR+pending exclusivity invariant
 
 ## Ignored tests (2)
 
@@ -67,4 +67,4 @@ cargo bench -p sokm-multimodal                      # gestalt_tick, recall_from
 cargo bench --workspace --no-run                    # compile-check all benches
 ```
 
-Bench results snapshot: `docs/benchmarks.md` (Wave 2 baseline 2026-08-11; Wave 3 results 2026-08-12).
+Bench results snapshot: `docs/benchmarks.md`.
