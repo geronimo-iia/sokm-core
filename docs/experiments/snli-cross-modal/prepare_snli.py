@@ -55,12 +55,12 @@ def main() -> None:
     args = parser.parse_args()
 
     from datasets import load_dataset
-    from transformers import CLIPModel, CLIPTokenizerFast
+    from transformers import CLIPTextModelWithProjection, CLIPTokenizerFast
     import torch
 
     print("Loading CLIP ViT-B/32 text encoder …")
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(device)
+    model = CLIPTextModelWithProjection.from_pretrained("openai/clip-vit-base-patch32").to(device)
     tokenizer = CLIPTokenizerFast.from_pretrained("openai/clip-vit-base-patch32")
     model.eval()
 
@@ -92,7 +92,7 @@ def main() -> None:
         inputs = tokenizer(texts, return_tensors="pt", padding=True,
                            truncation=True, max_length=77).to(device)
         with torch.no_grad():
-            emb = model.get_text_features(**inputs).cpu().numpy().astype(np.float32)
+            emb = model(**inputs).text_embeds.cpu().numpy().astype(np.float32)
         emb /= np.linalg.norm(emb, axis=1, keepdims=True) + 1e-8
         return emb
 
