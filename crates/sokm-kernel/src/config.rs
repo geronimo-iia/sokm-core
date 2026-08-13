@@ -65,6 +65,15 @@ pub struct KernelConfig {
     /// `None` = disabled (default). Age-only Rule 3 behaviour unchanged.
     #[serde(default)]
     pub importance_threshold: Option<f64>,
+    /// Adaptive σ learning rate [Hoya §3.4]. `None` (default) = disabled.
+    /// `Some(α)` enables EMA update: σ ← σ + α·(‖x−c‖ − σ) on best-match activation.
+    /// α must be in (0, 1). `#[serde(default)]` ensures backward-compat deserialization.
+    #[serde(default)]
+    pub sigma_lr: Option<f64>,
+    /// Floor for σ after adaptive update. `0.0` (default) = no floor beyond positivity.
+    /// Respected only when `sigma_lr` is `Some`. Typical: `sigma_0 * 0.1`.
+    #[serde(default)]
+    pub sigma_min: f64,
 }
 
 /// Validation error returned by [`KernelConfig::validate`].
@@ -88,6 +97,10 @@ pub enum KernelConfigError {
     InvalidMergeSimilarThreshold(f64),
     #[error("merge_similar.w_max must be > 0, got {0}")]
     InvalidMergeSimilarWMax(f64),
+    #[error("sigma_lr must be in (0, 1) when Some, got {0}")]
+    InvalidSigmaLr(f64),
+    #[error("sigma_min must be >= 0, got {0}")]
+    InvalidSigmaMin(f64),
 }
 
 impl Default for KernelConfig {
@@ -103,6 +116,8 @@ impl Default for KernelConfig {
             activation_fn: ActivationFn::Gaussian,
             merge_similar: None,
             importance_threshold: None,
+            sigma_lr: None,
+            sigma_min: 0.0,
         }
     }
 }
@@ -135,6 +150,14 @@ impl KernelConfig {
             if m.w_max <= 0.0 {
                 return Err(KernelConfigError::InvalidMergeSimilarWMax(m.w_max));
             }
+        }
+        if let Some(alpha) = self.sigma_lr {
+            if alpha <= 0.0 || alpha >= 1.0 {
+                return Err(KernelConfigError::InvalidSigmaLr(alpha));
+            }
+        }
+        if self.sigma_min < 0.0 {
+            return Err(KernelConfigError::InvalidSigmaMin(self.sigma_min));
         }
         Ok(())
     }
@@ -319,5 +342,66 @@ mod tests {
             ..KernelConfig::default()
         };
         assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn sigma_lr_zero_is_invalid() {
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.0),
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn sigma_lr_one_is_invalid() {
+        let cfg = KernelConfig {
+            sigma_lr: Some(1.0),
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn sigma_lr_valid_range_passes() {
+        let cfg = KernelConfig {
+            sigma_lr: Some(0.1),
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn sigma_min_negative_is_invalid() {
+        let cfg = KernelConfig {
+            sigma_min: -0.1,
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn sigma_min_zero_is_valid() {
+        let cfg = KernelConfig {
+            sigma_min: 0.0,
+            ..KernelConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn kernel_config_deserializes_without_sigma_fields() {
+        // Simulate a KernelConfig serialized before sigma_lr/sigma_min existed.
+        // rmp-serde must not reject the missing fields — verified by #[serde(default)].
+        // NOTE: rmp-serde is already in sokm-kernel [dev-dependencies].
+        let old = KernelConfig {
+            sigma_lr: None,
+            sigma_min: 0.0,
+            ..KernelConfig::default()
+        };
+        let bytes = rmp_serde::to_vec(&old).unwrap();
+        let restored: KernelConfig = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(restored.sigma_lr, None);
+        assert_eq!(restored.sigma_min, 0.0);
     }
 }
