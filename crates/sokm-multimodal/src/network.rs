@@ -243,6 +243,10 @@ impl ModalNetwork {
     /// Compact modality at `idx`, reindexing all cross edges that reference it.
     ///
     /// Must only be called between ticks.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `idx >= modality_count()`.
     pub fn compact(&mut self, idx: usize) {
         // Compute cross-edge weight hints for modality idx.
         // hints[k] = sum of all cross-edge weights incident to kernel k in modality idx.
