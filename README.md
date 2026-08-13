@@ -91,7 +91,7 @@ If you have a fixed dataset and a training budget, a neural net will outperform 
 
 Known constraints:
 - Kernel count grows with input novelty — unbounded without periodic `compact()` / `maintain()`
-- No built-in dimensionality reduction — high-dimensional inputs (D > 512) increase scoring cost linearly
+- No built-in dimensionality reduction — high-dimensional inputs (D > 512) increase scoring cost linearly; at D > 32 fixed `sigma_0` degrades discrimination (enable `KernelConfig::sigma_lr` for adaptive bandwidth)
 - Cross-modal binding requires class labels — unsupervised cross-modal association needs `require_class_match=false` and produces noisier edges
 - No persistence format for `ModalNetwork` — serialize each modality independently and reconstruct via `ModalNetworkBuilder`
 

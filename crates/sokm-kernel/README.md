@@ -193,6 +193,8 @@ sokm-multimodal   ← cross-modal memory: GestaltKernelGraph (2-modality)
 | `KernelGraph::maintain(cfg)` | compact → merge_similar → compact; caller-driven |
 | `KernelGraph::maintain_with_map(cfg)` | Like above; returns composed M1∘M2 index map |
 | `KernelConfig::importance_threshold` | `Option<f64>` — used by `compact_with_importance`; `None` disables importance-weighted extinction (backward-compatible default) |
+| `KernelConfig::sigma_lr` | `Option<f64>` — adaptive σ learning rate [Hoya §3.4]; `None` disables (default); `Some(α ∈ (0,1))` enables EMA: `σ ← σ + α·(‖x−c‖ − σ)` on each best-match activation |
+| `KernelConfig::sigma_min` | `f64` — floor for σ after adaptive update; `0.0` = no floor (default); set to `sigma_0 * 0.1` to prevent near-zero σ in dense clusters |
 | `DefaultKernelStore::push(centroid, sigma, label)` | Add kernel manually (bypasses growth rule) |
 | `KernelStore::set_centroid(i, c)` | Direct-assignment setter for merge/restore |
 | `KernelStore::set_sigma(i, σ)` | Direct-assignment setter for merge/restore |
