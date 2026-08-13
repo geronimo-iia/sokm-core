@@ -23,6 +23,7 @@ scope for this repo.
 | [kernel-maintain](0.4.0/kernel-maintain.md) | `maintain`/`maintain_with_map` — caller-driven lifecycle; composed M1∘M2 index map |
 | [merge-similar](0.4.0/merge-similar.md) | Greedy O(n²) kernel consolidation; weighted-centroid merge rule; `compact_with_map` once after all merges |
 | [importance-weighted-extinction](0.4.0/importance-weighted-extinction.md) | Forgetron-inspired importance score replaces age-only extinction; cross-edge hints injected via `compact_with_importance` hook on `Modality` trait |
+| [adaptive-sigma-update](0.4.0/adaptive-sigma-update.md) | Hoya §3.4 EMA σ update — opt-in via `sigma_lr: Option<f64>`; best-match kernel only; `!grew` guard; in-place SIMD cache update |
 
 ### Versioning
 
