@@ -396,23 +396,27 @@ high-density regions, breaking activation scoring for those kernels.
 - Locked by test: `sigma_floor_respected`.
 
 
-## 21. sigmas_cache stays consistent with store after EMA update
+## 21. sigmas_cache is rebuilt lazily; in-place EMA update keeps it current
 
-**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::tick`, SIMD path, adaptive σ block
+**Location:** `sokm-kernel/src/graph.rs` — `KernelGraph::tick`, SIMD path, adaptive σ block;
+`KernelGraph::fill_scores_simd`
 
-**Rule:** When the SIMD feature is enabled and `cache_valid` is true, the in-place EMA
-update must also update `sigmas_cache[activated_kernel]` to the new σ value. If only the
-store is updated and the cache is left stale, subsequent SIMD scoring calls will use the
-old σ and produce wrong activation scores until the cache is next rebuilt.
+**Rule:** `sigmas_cache` is a parallel copy of kernel σ values used by the SIMD scoring
+path. It is **not** kept continuously in sync with the store. Two distinct states exist:
 
-**Why it exists:** `sigmas_cache` is a parallel copy of the sigma values maintained for
-SIMD batch scoring. Any mutation to a kernel's σ outside of a full cache rebuild must be
-reflected immediately in `sigmas_cache` to preserve the invariant that cache and store agree.
+- `cache_valid = false` (set by `compact()` or `grow()`): cache is stale. The next call
+  to `fill_scores_simd()` rebuilds it from the store before use. Between `compact()` and
+  the next `fill_scores_simd()`, `sigmas_cache` must not be read.
+- `cache_valid = true`: cache matches the store. The in-place EMA update in `tick()` must
+  write `sigmas_cache[activated_kernel] = new_sigma` immediately after updating the store,
+  to keep the two in sync for the remainder of the tick.
 
-**What breaks:** Stale `sigmas_cache` causes `compute_scores` (SIMD path) to score with the
-old σ for the updated kernel. In dense clusters this means scores are too high (old wide σ);
-in sparse clusters scores are too low (old narrow σ). Both directions corrupt the grow/no-grow
-decision and association strength.
+**Why it exists:** Full cache rebuild is O(N). The in-place write after EMA is O(1).
+Allowing the cache to go stale after an EMA update would cause subsequent SIMD scoring
+in the same tick to use the old σ, corrupting grow/no-grow decisions.
+
+**What breaks if violated:** Stale `sigmas_cache` after EMA causes `compute_scores`
+(SIMD path) to score with the old σ for the updated kernel until the next rebuild.
 
 **Where enforced in code:**
 - `sokm-kernel/src/graph.rs` — `#[cfg(feature = "simd")] if self.cache_valid { self.sigmas_cache[activated_kernel] = new_sigma; }`.
